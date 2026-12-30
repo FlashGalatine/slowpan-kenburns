@@ -33,6 +33,12 @@ Browser Source URL consistent. Existing installs using the older `media`/`overla
 keep working; to migrate, rename both maps, update `MEDIA_BASE` in the action
 (re-Compile), and update the OBS source URL together.
 
+**Filenames on 1.0.7.** Keep `STREAMERBOT_HTTP` enabled for Streamer.bot
+mappings. The updated Push preserves literal plus and percent characters
+through the server’s second decoding step. Older actions can select a file
+with spaces instead of plus signs. For a different HTTP host that decodes
+paths only once, set this flag to `false`. Test the actual picture.
+
 ![Streamer.bot HTTP Server settings — Port 7474 with Mappings (screenshot shows the older un-namespaced names media/overlay)](2HTTPServer.png)
 
 ## 2. Create the queue and action
@@ -90,20 +96,42 @@ reply to `DoAction` confirms that the request was queued. Check for the
 
 ## Switching collections live
 
-Create `Kenburns Set Collection` in the same blocking queue. Supply a string
-argument named `value` before running this C# so the switch can update the selection.
+Create an optional action called **Kenburns Set Collection**. In the same
+blocking queue as Push, add **Execute C# Code**, paste this snippet, compile
+and save. It reads the string argument `value` and runs Push immediately in
+the current queue. No chat command or trigger is needed.
+
+- For a fixed selection, add **Set Argument** before the C# and set `value` to
+  the exact folder name. Remove that step when using a caller-supplied value.
+- For a dynamic selection, send an explicit argument with `DoAction`.
+
+```json
+{"request":"DoAction","id":"change-1","action":{"name":"Kenburns Set Collection"},"args":{"value":"my-photos"}}
+```
 
 ```csharp
 public class CPHInline {
   public bool Execute() {
     string coll;
-    if (CPH.TryGetArg("value", out coll) && !string.IsNullOrWhiteSpace(coll))
-      CPH.SetGlobalVar("kenburns.collection", coll.Trim(), true);
-    CPH.RunAction("Kenburns Push");
-    return true;
+    if (!CPH.TryGetArg("value", out coll) || string.IsNullOrWhiteSpace(coll)) {
+      CPH.LogWarn("[Kenburns Set Collection] Supply a folder name in value.");
+      return false;
+    }
+    CPH.SetGlobalVar("kenburns.collection", coll.Trim(), true);
+    return CPH.RunAction("Kenburns Push", true);
   }
 }
 ```
+
+Push reads a named argument first, then its persisted global, then the
+default. The switch remembers the requested folder. When it is unavailable
+or empty, Push logs a warning and selects a nonempty `sample` or the first
+playable folder for this broadcast. Push again when the folder returns.
+A missing root produces a safe error. Inspect the local log for the path.
+
+[RunAction with immediate execution](https://docs.streamer.bot/api/csharp/methods/core/actions/run-action)
+keeps the nested Push inside the current queue. Check that the broadcast
+arrives and the picture changes before relying on a switch.
 
 ## Troubleshooting
 

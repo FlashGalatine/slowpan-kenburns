@@ -4,7 +4,8 @@
 // running src/server.js, you let Streamer.bot host the overlay + images and this
 // C# action supplies the image list. See docs/STREAMERBOT.md for the full setup.
 //
-//   1. Streamer.bot -> Actions -> new action named EXACTLY "Kenburns Push".
+//   1. Create "Kenburns Push" in a dedicated blocking queue (SlowPan).
+//      Use this same queue for the optional "Kenburns Set Collection".
 //   2. Sub-action: Core -> C# -> Execute C# Code. Paste EVERYTHING below, click
 //      COMPILE (must succeed), then Save.
 //   3. Edit ROOT and MEDIA_BASE below for your machine / SB HTTP Server.
@@ -32,6 +33,8 @@ public class CPHInline
     const string ROOT       = @"C:\path\to\SlowPan\collections";
     // MEDIA_BASE = the SB HTTP Server URL + the Path you mapped to ROOT.
     const string MEDIA_BASE = "http://127.0.0.1:7474/slowpan-media";
+    // Set false only for a different HTTP host that decodes each path once.
+    const bool STREAMERBOT_HTTP = true;
 
     static readonly string[] ImageExts = { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif" };
 
@@ -49,32 +52,58 @@ public class CPHInline
             var collections = new List<string>();
             var manifests   = new List<KeyValuePair<string, List<string>>>();
 
-            if (Directory.Exists(ROOT))
+            if (!Directory.Exists(ROOT))
+                return Failure("Media root unavailable: " + ROOT);
+
+            var dirs = Directory.GetDirectories(ROOT);
+            Array.Sort(dirs, StringComparer.Ordinal);
+            string first = null;
+            bool samplePlays = false, requestedPlays = false;
+            foreach (var dir in dirs)
             {
-                var dirs = Directory.GetDirectories(ROOT);
-                Array.Sort(dirs, StringComparer.Ordinal);
-                foreach (var dir in dirs)
+                string name = Path.GetFileName(dir);
+                var files = new List<string>();
+                try
                 {
-                    string name = Path.GetFileName(dir);
-                    var files = new List<string>();
-                    foreach (var f in Directory.GetFiles(dir))
+                    if (!Directory.Exists(dir))
                     {
-                        string ext = Path.GetExtension(f).ToLowerInvariant();
-                        if (Array.IndexOf(ImageExts, ext) >= 0) files.Add(Path.GetFileName(f));
+                        CPH.LogWarn("[Kenburns Push] Skipping unavailable folder " + dir);
+                        continue;
                     }
-                    files.Sort(StringComparer.Ordinal);
-
-                    var urls = new List<string>();
-                    foreach (var f in files)
-                        urls.Add(MEDIA_BASE + "/" + EncodeSegment(name) + "/" + EncodeSegment(f));
-
-                    collections.Add(name);
-                    manifests.Add(new KeyValuePair<string, List<string>>(name, urls));
+                    foreach (var file in Directory.GetFiles(dir))
+                    {
+                        string ext = Path.GetExtension(file).ToLowerInvariant();
+                        if (Array.IndexOf(ImageExts, ext) < 0) continue;
+                        // A linked collection is intentional. Individual files
+                        // must be regular images, as on the bundled server.
+                        if ((File.GetAttributes(file) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) continue;
+                        files.Add(Path.GetFileName(file));
+                    }
                 }
+                catch (Exception ex)
+                {
+                    CPH.LogWarn("[Kenburns Push] Skipping folder " + dir + ": " + ex.Message);
+                    continue;
+                }
+                files.Sort(StringComparer.Ordinal);
+                var urls = new List<string>();
+                foreach (var file in files)
+                    urls.Add(MEDIA_BASE + "/" + EncodeSegment(name) + "/" + EncodeSegment(file));
+
+                collections.Add(name);
+                manifests.Add(new KeyValuePair<string, List<string>>(name, urls));
+                if (files.Count == 0) continue;
+                if (first == null) first = name;
+                if (name == "sample") samplePlays = true;
+                if (name == collection) requestedPlays = true;
             }
-            else
+
+            if (!requestedPlays)
             {
-                CPH.LogWarn("[Kenburns Push] ROOT not found: " + ROOT);
+                string fallback = samplePlays ? "sample" : first;
+                CPH.LogWarn("[Kenburns Push] Missing or empty collection " + collection +
+                    (fallback == null ? ". No playable collection." : ". Using " + fallback));
+                collection = fallback ?? "";
             }
 
             var sb = new StringBuilder();
@@ -101,16 +130,22 @@ public class CPHInline
 
             string json = sb.ToString();
             int imgCount = 0; foreach (var kv in manifests) imgCount += kv.Value.Count;
-            CPH.LogInfo("[Kenburns Push] broadcasting " + collections.Count + " collection(s), " + imgCount + " image(s), " + json.Length + " bytes");
+            CPH.LogInfo("[Kenburns Push] broadcasting " + collections.Count + " collection(s), " + imgCount + " image(s), " + Encoding.UTF8.GetByteCount(json) + " bytes");
             CPH.WebsocketBroadcastJson(json);
             return true;
         }
         catch (Exception ex)
         {
-            CPH.LogWarn("[Kenburns Push] ERROR: " + ex);
-            CPH.WebsocketBroadcastJson("{\"type\":\"kenburns:error\",\"message\":" + JsonStr(ex.Message) + "}");
-            return false;
+            return Failure(ex.ToString());
         }
+    }
+
+    // Keep file paths and exception details in the local log.
+    bool Failure(string details)
+    {
+        CPH.LogWarn("[Kenburns Push] " + details);
+        CPH.WebsocketBroadcastJson("{\"type\":\"kenburns:error\",\"message\":\"Check the media folder and action log.\"}");
+        return false;
     }
 
     // Minimal JSON string encoder.
@@ -149,6 +184,13 @@ public class CPHInline
         for (int i = 0; i < s.Length; i++)
         {
             char c = s[i];
+            // Streamer.bot 1.0.7 applies form decoding to the decoded path.
+            // Keep literal '+' and '%' distinct from spaces and escapes.
+            if (STREAMERBOT_HTTP && (c == '+' || c == '%'))
+            {
+                sb.Append(c == '+' ? "%252B" : "%2525");
+                continue;
+            }
             if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
                 || c == '-' || c == '_' || c == '.' || c == '~') { sb.Append(c); continue; }
 
@@ -177,10 +219,31 @@ public class CPHInline
         return string.IsNullOrWhiteSpace(v) ? dflt : v.Trim();
     }
     int Int(string key, int dflt)
-    { int n; return int.TryParse(Str(key, null), NumberStyles.Integer, CultureInfo.InvariantCulture, out n) ? n : dflt; }
+    {
+        string raw = Str(key, null);
+        if (raw == null) return dflt;
+        int n;
+        if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return n;
+        CPH.LogWarn("[Kenburns Push] Invalid integer for " + key + ". Using default.");
+        return dflt;
+    }
     double Dbl(string key, double dflt)
-    { double n; return double.TryParse(Str(key, null), NumberStyles.Float, CultureInfo.InvariantCulture, out n) ? n : dflt; }
+    {
+        string raw = Str(key, null);
+        if (raw == null) return dflt;
+        double n;
+        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out n)
+            && !double.IsNaN(n) && !double.IsInfinity(n)) return n;
+        CPH.LogWarn("[Kenburns Push] Invalid number for " + key + ". Using default.");
+        return dflt;
+    }
+    string Order(string value)
+    {
+        if (string.Equals(value, "sequential", StringComparison.OrdinalIgnoreCase)) return "sequential";
+        if (!string.Equals(value, "random", StringComparison.OrdinalIgnoreCase))
+            CPH.LogWarn("[Kenburns Push] Invalid kenburns.order. Using random.");
+        return "random";
+    }
     static int Clamp(int v, int lo, int hi) { return Math.Min(hi, Math.Max(lo, v)); }
     static double ClampD(double v, double lo, double hi) { return Math.Min(hi, Math.Max(lo, v)); }
-    static string Order(string v) { return string.Equals(v, "sequential", StringComparison.OrdinalIgnoreCase) ? "sequential" : "random"; }
 }

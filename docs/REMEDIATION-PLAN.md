@@ -12,6 +12,7 @@ Reviewed **30 December 2026** against [main at 26a9a0e](https://github.com/Flash
 - **Sprint 5** validates playback settings and media origins, chooses a playable list and preserves the last good picture during a media failure. It retries failed passes at 2–30 second intervals and clears the setup hint only after decoding succeeds. The four full-frame elements use explicit edges.
 - **Sprint 6** requires a matching response before confirming a save or rescan. It keeps unsaved fields, sends only edits, preserves both zoom limits and allows a focused edit to be reverted with Esc. A local or mapped panel stays disconnected, and clipboard failures leave the URL selected.
 - **Sprint 7** requires an exact Streamer.bot instance name on every connection. Use `sbinstance` or `window.__SB_INSTANCE` in existing setups. Matching the ID alone is insufficient for clones. Tests use two names sharing an ID, check refusal and recovery, and wait for the decoded picture after queueing.
+- **Sprint 8** updates Push and the optional switch. Re-paste both snippets together. Two account-free portable 1.0.7 trials compiled and exercised the actions in a blocking queue. The mapped HTTP tests exposed double decoding of literal plus and percent characters. The updated action delivered the intended bytes for each look-alike name.
 
 ## Audit priorities
 
