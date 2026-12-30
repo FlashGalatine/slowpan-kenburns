@@ -8,6 +8,18 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.31] — 2026-12-30
+
+### Streamer.bot source URL change
+
+- **Required on upgrade.** Add `sbinstance` with the exact URL-encoded
+  instance name or set `window.__SB_INSTANCE`. Names must distinguish
+  profiles sharing ports. An ID or collection alone is insufficient.
+- Wait for a subscription and a confirmed push with a decoded picture.
+  Limit port and action overrides. Clear media on a profile mismatch.
+- Stagger reconnects, retire stale callbacks and report connection errors.
+  Authentication is still deferred. Leave protected servers protected.
+
 ## [1.0.29] — 2026-12-30
 
 ### Control panel
