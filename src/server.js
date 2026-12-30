@@ -13,14 +13,14 @@
 import { createServer } from 'node:http';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { watch, readFileSync } from 'node:fs';
-import { resolve, dirname, extname, normalize, sep } from 'node:path';
+import { resolve, dirname, basename, extname, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 const OVERLAY_DIR = resolve(ROOT, 'overlay');
-const CONFIG_PATH = resolve(ROOT, 'config.json');
+const CONFIG_PATH = resolve(ROOT, process.env.SLOWPAN_CONFIG || 'config.json');
 const CONFIG_EXAMPLE = resolve(ROOT, 'config.example.json');
 
 const IMAGE_RE = /\.(jpe?g|png|webp|gif|avif)$/i;
@@ -173,7 +173,7 @@ function scheduleReload(why) {
     log(`reloaded (${why})`);
   }, 250);
 }
-try { watch(ROOT, (_e, f) => { if (f === 'config.json') scheduleReload('config.json'); }); } catch {}
+try { watch(dirname(CONFIG_PATH), (_e, f) => { if (f === basename(CONFIG_PATH)) scheduleReload('config.json'); }); } catch {}
 try { watch(mediaRoot(), { recursive: true }, () => scheduleReload('media')); } catch { /* recursive watch may be unsupported */ }
 
 // ── Start ──────────────────────────────────────────────────────────────────────

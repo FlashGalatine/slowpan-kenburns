@@ -5,6 +5,7 @@ Reviewed **30 December 2026** against [main at 26a9a0e](https://github.com/Flash
 ## Implementation record
 
 - **Sprint 0** raises the `ws` floor and lock to 8.23.4 and documents dependency refresh, loopback and the shared blocking queue. Queue configuration and broadcast verification remain per-installation checks.
+- **Sprint 1** adds isolated server, browser, mock transport and Windows C# checks. The initial suite covers 13 smoke checks, three server tests, three browser tests and three C# tests. The browser checks include the mapped overlay and a guard against unintended connections.
 
 ## Audit priorities
 

@@ -8,6 +8,19 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.19] — 2026-12-30
+
+### Verification
+
+- Use `npm ci` with Node 20+ and an installed Chromium browser for development.
+  `npm test` checks the server, rendered pages and a mock Streamer.bot.
+  `npm run verify:cs` checks both C# snippets on Windows.
+- The first run passed 13 smoke, 3 server, 3 browser and 3 C# checks.
+  A missing browser and a broken image each failed as intended. Tests also
+  reject occupied ports and stop the child when the runner disappears.
+- `SLOWPAN_CONFIG` selects an alternate config path. Existing installations
+  keep using `config.json` unless they set it.
+
 ## [1.0.17] — 2026-12-30
 
 ### Security and setup
