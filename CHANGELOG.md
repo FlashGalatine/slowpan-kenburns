@@ -8,6 +8,16 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.27] — 2026-12-30
+
+### Image recovery
+
+- Use a playable fallback for unknown pins and empty defaults. Validate
+  playback ranges, collection lists and HTTP(S) image origins.
+- Reuse decoded layers and retry failed passes with a 2–30 second backoff.
+  Keep setup hints off working output. Never display a raw action error.
+- Use explicit CSS edges. Headless Edge 159 is the oldest tested browser.
+
 ## [1.0.25] — 2026-12-30
 
 ### Playback timing and framing

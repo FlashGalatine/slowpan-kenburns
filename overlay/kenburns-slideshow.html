@@ -34,13 +34,19 @@
   }
   #stage {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     overflow: hidden;
     background: #000;
   }
   .kb-layer {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     opacity: 0;
     will-change: opacity;
   }
@@ -49,7 +55,10 @@
   }
   .kb-layer img {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -59,7 +68,10 @@
   #hint {
     display: none;
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     place-content: center;
     text-align: center;
     padding: 2em;
@@ -88,6 +100,7 @@
       var nodeOrigin = /^https?:$/.test(location.protocol) && /^\/[^/]*$/.test(location.pathname);
       t = nodeOrigin ? 'node' : 'sb';
     }
+    window.__SLOWPAN_TRANSPORT = t;
     var src = (t === 'sb') ? 'panel-client-sb.js' : 'panel-core.js';
     document.write('<scr' + 'ipt src="' + src + '"><\/scr' + 'ipt>');
   })();
@@ -96,7 +109,6 @@
   (function () {
     'use strict';
 
-    const stage = document.getElementById('stage');
     const layers = [document.getElementById('layerA'), document.getElementById('layerB')];
 
     // ── Runtime config (overwritten by every kenburns payload) ──────────────
@@ -108,7 +120,10 @@
       zoomMax: 1.25,
       order: 'random',
     };
-    let manifests = {};         // { collection: [image urls] }
+    let manifests = Object.create(null);
+    let selected;
+    let failures = 0;
+    let retryMs = 2000;
     const urlOverride = new URLSearchParams(location.search).get('collection');
 
     // ── Playback state ──────────────────────────────────────────────────────
@@ -133,15 +148,74 @@
       return a;
     }
 
-    function currentCollection() {
-      // Per-source override wins, but only if that collection actually exists.
-      if (urlOverride && manifests[urlOverride]) return urlOverride;
-      return cfg.collection;
+    // Only play same-origin media, or an explicitly configured local mapping
+    // when the page uses Streamer.bot. The file:// fallback is loopback only.
+    function mediaOrigin() {
+      if (window.__SLOWPAN_TRANSPORT !== 'sb') return location.origin;
+      const base = window.__SB_MEDIA_BASE || (location.protocol === 'file:' ? 'http://127.0.0.1:7474' : '');
+      if (base) {
+        try {
+          const url = new URL(base);
+          if (['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return url.origin;
+        } catch { /* use the page origin */ }
+      }
+      return location.origin;
+    }
+    const allowedMedia = mediaOrigin();
+
+    function mediaUrl(value) {
+      if (typeof value !== 'string' || !value.trim()) return null;
+      try {
+        const url = new URL(value, location.href);
+        if (!['http:', 'https:'].includes(url.protocol) || url.origin !== allowedMedia ||
+            url.username || url.password) return null;
+        return url.href;
+      } catch { return null; }
     }
 
-    function currentImages() {
-      return manifests[currentCollection()] || [];
+    const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+    function settings(input) {
+      if (!object(input)) return null;
+      const c = { ...cfg, ...input };
+      if (typeof c.collection !== 'string' || !['random', 'sequential'].includes(c.order) ||
+          ![c.durationMs, c.transitionMs, c.zoomMin, c.zoomMax].every(Number.isFinite)) return null;
+      const zoomMin = clamp(c.zoomMin, 1, 2);
+      return {
+        collection: c.collection, order: c.order,
+        durationMs: clamp(c.durationMs, 2000, 30000),
+        transitionMs: clamp(c.transitionMs, 200, 5000),
+        zoomMin, zoomMax: clamp(c.zoomMax, zoomMin, 2.5),
+      };
     }
+
+    function readLists(input) {
+      if (!object(input)) return null;
+      const result = Object.create(null);
+      let malformed = false;
+      for (const [name, items] of Object.entries(input)) {
+        if (!name || !Array.isArray(items)) { malformed = true; continue; }
+        const urls = items.map(mediaUrl).filter(Boolean);
+        if (urls.length !== items.length) malformed = true;
+        result[name] = Array.from(new Set(urls));
+      }
+      if (malformed) {
+        console.warn('[SlowPan] Ignored invalid image lists or URLs. Check the media mapping.');
+        if (!Object.values(result).some(urls => urls.length)) return null;
+      }
+      return result;
+    }
+
+    function chooseCollection(requested, lists) {
+      if (urlOverride && lists[urlOverride]?.length) return urlOverride;
+      if (urlOverride) console.warn('[SlowPan] Collection pin is missing or empty. Trying the default.');
+      if (lists[requested]?.length) return requested;
+      console.warn('[SlowPan] The default collection is missing or empty. Looking for playable images.');
+      if (lists.sample?.length) return 'sample';
+      return Object.keys(lists).sort().find(key => lists[key].length) || '';
+    }
+
+    function currentImages() { return manifests[selected] || []; }
 
     function buildPlaylist() {
       const imgs = currentImages();
@@ -193,15 +267,27 @@
       const image = incoming.querySelector('img');
 
       try {
-        image.src = url;
+        if (image.src !== url || !image.complete || !image.naturalWidth) image.src = url;
         await image.decode();
+        if (!image.naturalWidth) throw new Error('No decoded pixels');
       } catch {
         if (token !== runToken) return;
         if (++playIndex >= playlist.length) buildPlaylist();
-        advanceTimer = setTimeout(() => showNext(token), 250);
+        if (++failures < playlist.length) {
+          advanceTimer = setTimeout(() => showNext(token), 0);
+          return;
+        }
+        failures = 0;
+        console.warn('[SlowPan] No image decoded. Check the media mapping. Retrying in', retryMs / 1000, 'seconds.');
+        showHint('Images unavailable. Check the media mapping. Retrying…');
+        advanceTimer = setTimeout(() => showNext(token), retryMs);
+        retryMs = Math.min(30000, retryMs * 2);
         return;
       }
       if (token !== runToken) return;
+      failures = 0;
+      retryMs = 2000;
+      hideHint();
       const { durationMs: hold, transitionMs: crossfade } = cfg;
       image.getAnimations().forEach(motion => motion.cancel());
       kenBurns(image, hold + 2 * crossfade);
@@ -229,59 +315,52 @@
     function restart() {
       const token = ++runToken;
       clearTimeout(advanceTimer);
+      failures = 0;
+      retryMs = 2000;
       buildPlaylist();
       if (!playlist.length) {
-        layers.forEach(layer => layer.classList.remove('visible'));
-        showHint();
+        showHint('No playable collection. Add images to the media folder.');
         return;
       }
-      hideHint();
       showNext(token);
     }
 
-    // ── Empty-state hint — explains WHY the screen is black ─────────────────
-    function showHint() {
-      const hint = document.getElementById('hint');
-      const names = Object.keys(manifests).filter((n) => (manifests[n] || []).length);
-      const list = names.length
-        ? 'Available collections: ' + names.map((n) => `“${n}”`).join(', ')
-        : 'No image collections were found — add a sub-folder of images to the media directory.';
-      let msg;
-      if (urlOverride && !manifests[urlOverride]) {
-        msg = `Collection “${urlOverride}” doesn't exist.\n${list}`;
-      } else if (!urlOverride) {
-        msg = `No collection selected — add ?collection=<name> to this URL\n(e.g. ${location.pathname}?collection=${names[0] || 'sample'}), or set a default in the control panel / push action.\n${list}`;
-      } else {
-        msg = `Collection “${urlOverride}” has no images.\n${list}`;
-      }
-      hint.innerHTML = '';
-      hint.textContent = msg;
+    // On-air diagnostics never contain server messages, paths or query values.
+    const hint = document.getElementById('hint');
+    function showHint(text) {
+      if (layers.some(layer => layer.classList.contains('visible'))) return;
+      hint.textContent = text;
       hint.classList.add('show');
     }
     function hideHint() {
-      document.getElementById('hint').classList.remove('show');
+      hint.classList.remove('show');
     }
 
-    // ── Payload intake ──────────────────────────────────────────────────────
     function applyKenburns(kb) {
-      if (!kb || typeof kb !== 'object') return;
-      if (kb.config && typeof kb.config === 'object') {
-        cfg = { ...cfg, ...kb.config };
+      const next = object(kb) && settings(kb.config === undefined ? {} : kb.config);
+      const lists = next && readLists(kb.manifests);
+      if (!lists) {
+        console.warn('[SlowPan] Ignoring malformed playback settings or manifests.');
+        showHint('Check the slideshow settings and media mapping.');
+        return;
       }
-      manifests = (kb.manifests && typeof kb.manifests === 'object') ? kb.manifests : {};
-      const key = JSON.stringify([currentCollection(), cfg.order, currentImages()]);
+      cfg = next;
+      manifests = lists;
+      selected = chooseCollection(cfg.collection, lists);
+      const key = JSON.stringify([selected, cfg.order, currentImages()]);
       if (key === playbackKey && playlist.length) return;
       playbackKey = key;
       restart();
     }
 
-    window.addEventListener('svc:message', (e) => {
+    window.addEventListener('svc:message', e => {
       const msg = e.detail;
       if (!msg) return;
-      if (msg.type === 'sync') {
-        if (msg.kenburns) applyKenburns(msg.kenburns);
-      } else if (msg.type === 'kenburns:update') {
+      if (msg.type === 'sync' || msg.type === 'kenburns:update') {
         applyKenburns(msg.kenburns);
+      } else if (msg.type === 'kenburns:error') {
+        console.warn('[SlowPan] Check the Push action log and media folder.');
+        showHint('Check the slideshow action and media folder.');
       }
     });
   })();

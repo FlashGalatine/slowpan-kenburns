@@ -10,10 +10,9 @@ crossfades — the effect OBS's built-in Image Slide Show source doesn't do.
 - **Bring your own images.** Drop image folders in; nothing is baked in.
 - **Two ways to run it** — a tiny bundled server, or inside [Streamer.bot](https://streamer.bot/).
   The overlay is identical; only the data feed differs.
-- **Not OBS-specific.** The overlay is a plain local web page (`http://127.0.0.1:…`) —
-  it renders in any app whose browser/webpage source is Chromium-based (≥ 80, i.e.
-  2020+): OBS and Streamlabs Desktop share the same engine, and current XSplit works
-  too (very old XSplit builds shipped an ancient engine — update if the page stays blank).
+- **Browser support.** The oldest browser tested with this revision is headless
+  Microsoft Edge 159.0.4402.78 on Windows. Check your own streaming app in
+  preview before going live. A browser engine version alone does not verify playback.
 - **No accounts, no upstream APIs, no telemetry.** Local only.
 - MIT licensed. Ships with a handful of CC0 sample backdrops so it works on first run.
 
