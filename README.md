@@ -39,7 +39,7 @@ options below run from that folder.
 
 ## Option A — bundled server (no Streamer.bot needed)
 
-Requires [Node.js](https://nodejs.org/) 18+.
+Requires [Node.js](https://nodejs.org/) 20 or later.
 
 ```
 npm ci --omit=dev
@@ -105,7 +105,14 @@ hosts the overlay + images and a small C# action supplies the image list. Full s
 ## Configuration
 
 Copy `config.example.json` to `config.json` (the launchers do this for you) and edit.
-Editing `config.json` while the server runs updates overlays live.
+Editing `config.json` while the server runs updates playback and the media
+directory live. Restart after changing listener settings. If the file becomes
+invalid, repair it before applying changes. SlowPan keeps the last valid
+settings in memory and leaves the damaged file intact.
+
+SlowPan checks for a missing or replaced media root every five seconds.
+It polls linked collection folders every ten seconds and uses the same
+interval when a file watcher fails. Link only folders meant to be served.
 
 | Key | Default | Meaning |
 |---|---|---|

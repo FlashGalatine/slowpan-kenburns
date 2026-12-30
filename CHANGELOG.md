@@ -8,6 +8,17 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.23] — 2026-12-30
+
+### Playback settings and media
+
+- Require Node 20 or later. Save edits atomically, preserve malformed files and
+  return matching results to the requesting panel.
+- Broadcast changed state once. Revalidate replaced images even under the same
+  name. Use a playable collection and keep zoom bounds in order.
+- Recover missing or changed roots. Poll linked collections and use polling
+  if native watching fails. Ignore broken links and image-shaped directories.
+
 ## [1.0.21] — 2026-12-30
 
 ### Standalone server

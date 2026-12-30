@@ -37,7 +37,8 @@ Both carry the same `kenburns` payload; `sync` is sent once on connect (state re
 ```
 
 - **`manifests[name]`** is the ordered list of image URLs for that collection.
-  - Bundled server: same-origin relative paths (`/media/<coll>/<file>`) — host-independent.
+  - Bundled server URLs are same-origin paths (`/media/<coll>/<file>?v=<revision>`).
+    Keep the revision when loading images. It changes when their contents change.
   - Streamer.bot: absolute URLs to SB's HTTP server (`http://127.0.0.1:7474/slowpan-media/<coll>/<file>`, per the action's `MEDIA_BASE`).
 - The overlay picks its collection from `?collection=<name>` (per source) if that
   collection exists in `manifests`, else `config.collection`.
@@ -54,12 +55,21 @@ Any transport that dispatches the above as `svc:message` works. Two ship:
 
 ## Control messages (bundled server only)
 
-The bundled server also accepts, from any WebSocket client:
+Use the same host and port as the page. Browsers must send a matching HTTP
+origin. Native clients may omit it. Messages are limited to 64 KiB. Send a
+distinct `id` for each request (a safe integer or a string up to 128 characters).
 
 ```jsonc
-{ "type": "setConfig", "config": { "durationMs": 6000 } }  // merge + persist + rebroadcast
-{ "type": "rescan" }                                       // re-scan folders + rebroadcast
+{ "type": "setConfig", "id": "a", "config": { "durationMs": 6000 } }
+{ "type": "rescan", "id": "b" }
+{ "type": "setConfig:result", "id": "a", "ok": true, "reason": "" }
+{ "type": "rescan:result", "id": "b", "ok": false, "reason": "Media folder unavailable." }
 ```
+
+`setConfig` accepts only the six playback fields above. A failed edit leaves the
+previous state in place. Only the sender receives the result, even for a no-op.
+Legacy requests without an `id` receive `null`. A change in playback settings
+or manifests also sends `kenburns:update` to all connected clients.
 
 A `kenburns:error` message (`{ "type": "kenburns:error", "message": "..." }`) may be
 broadcast by the Streamer.bot action if its C# throws; the overlay ignores it, but it's
