@@ -50,7 +50,7 @@
   .preview iframe { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; border: 0; transform-origin: top left; }
   .preview .tag { position: absolute; left: 8px; bottom: 8px; font-size: 11px; color: #cfe; background: rgba(0,0,0,.5); padding: 2px 8px; border-radius: 6px; backdrop-filter: blur(2px); }
 
-  .row { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 12px; margin: 13px 0; }
+  .row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 13px 0; }
   .row > label { color: var(--muted); font-size: 13px; }
   .val { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--accent-hi); min-width: 52px; text-align: right; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -80,10 +80,15 @@
   button.btn.primary:hover { background: var(--accent-hi); }
 
   .url { display: flex; align-items: center; gap: 8px; margin: 9px 0; }
-  .url code { flex: 1; background: #0f1620; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #a9e7de; overflow-x: auto; white-space: nowrap; }
+  .url code { flex: 1; background: #0f1620; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #a9e7de; overflow-wrap: anywhere; user-select: all; }
   .url button { border: 1px solid var(--border); background: #0f1620; color: var(--muted); border-radius: 8px; padding: 8px 10px; cursor: pointer; font-size: 12px; }
   .url button:hover { color: var(--accent); border-color: var(--accent); }
   .hint { color: var(--muted); font-size: 12px; margin: 4px 2px 0; }
+  .hint.error { color: #ffb4a5; }
+  #feedback { min-height: 1.5em; margin-top: 10px; }
+  button:disabled { opacity: .55; cursor: default; }
+  @media (max-width: 490px) { .pair { grid-template-columns: 1fr; gap: 0; } header { flex-wrap: wrap; } }
+  @media (max-width: 365px) { .row { grid-template-columns: 70px minmax(0, 1fr) auto; gap: 6px; } .seg { flex-wrap: wrap; } }
 </style>
 </head>
 <body>
@@ -93,10 +98,11 @@
       <span class="sub">control panel</span>
       <span class="status"><span class="dot" id="dot"></span><span id="statusText">connecting…</span></span>
     </header>
+    <p class="card" id="modeHelp" hidden>Start the bundled Node server and use its control panel URL. For Streamer.bot, adjust the playback globals and run Kenburns Push.</p>
 
     <div class="card">
       <div class="preview">
-        <iframe id="preview" src="kenburns-slideshow.html" title="Live output preview" scrolling="no"></iframe>
+        <iframe id="preview" title="Live output preview" scrolling="no"></iframe>
         <span class="tag">live output</span>
       </div>
     </div>
@@ -145,10 +151,10 @@
       </div>
 
       <div class="actions">
-        <button class="btn primary" id="apply">Apply</button>
-        <button class="btn" id="rescan">Rescan folders</button>
+        <button class="btn primary" id="apply" disabled>Apply</button>
+        <button class="btn" id="rescan" disabled>Rescan folders</button>
       </div>
-      <p class="hint">Changes are saved to <code style="all:unset;color:var(--accent-hi)">config.json</code> and pushed live to every OBS source.</p>
+      <p class="hint" id="feedback" role="status" aria-live="polite">Apply saves your changes and updates every connected source.</p>
     </div>
 
     <div class="card">
@@ -162,6 +168,7 @@
         <code id="urlColl">—</code>
         <button data-copy="urlColl">Copy</button>
       </div>
+      <p id="copyStatus" class="hint" role="status"></p>
     </div>
   </div>
 
@@ -171,142 +178,231 @@
   const $ = (id) => document.getElementById(id);
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
 
-  let ws = null;
-  let state = null;         // latest { config, collections, manifests }
-  let initialized = false;  // form fully populated once
+  const fields = { duration: 'durationMs', transition: 'transitionMs', zoomMin: 'zoom', zoomMax: 'zoom' };
+  const dirty = new Map(); // field group -> local edit number
+  let revision = 0;
+  let requestId = 0;
+  let ws, state, pending;
+  let online = false;
 
-  // ── Connection ───────────────────────────────────────────────────────────
-  function setStatus(on) {
-    $('dot').classList.toggle('on', on);
-    $('statusText').textContent = on ? 'connected' : 'offline — reconnecting…';
-  }
-  function connect() {
-    ws = new WebSocket(`${proto}//${location.host}`);
-    ws.onopen = () => setStatus(true);
-    ws.onmessage = (e) => {
-      let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === 'sync' || m.type === 'kenburns:update') onState(m.kenburns);
-    };
-    ws.onclose = () => { setStatus(false); setTimeout(connect, 2000); };
-    ws.onerror = () => {};
-  }
-  function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
-
-  // ── State intake ─────────────────────────────────────────────────────────
-  function onState(kb) {
-    if (!kb || typeof kb !== 'object') return;
-    state = kb;
-    renderCollections();
-    renderUrls();
-    if (!initialized && kb.config) { populateForm(kb.config); initialized = true; renderUrls(); }
-  }
-
-  function renderCollections() {
-    const sel = $('collection');
-    const prev = sel.value || (state.config && state.config.collection) || '';
-    const names = (state.collections && state.collections.length) ? state.collections : Object.keys(state.manifests || {});
-    sel.innerHTML = '';
-    if (names.length === 0) {
-      const o = document.createElement('option');
-      o.value = ''; o.textContent = '(no image folders found)';
-      sel.appendChild(o);
-      return;
-    }
-    for (const n of names) {
-      const count = ((state.manifests || {})[n] || []).length;
-      const o = document.createElement('option');
-      o.value = n;
-      o.textContent = `${n} — ${count} image${count === 1 ? '' : 's'}`;
-      sel.appendChild(o);
-    }
-    if (names.includes(prev)) sel.value = prev;
-  }
-
-  function populateForm(c) {
-    setOrder(c.order || 'random');
-    $('duration').value = ((c.durationMs ?? 8000) / 1000).toFixed(1);
-    $('transition').value = ((c.transitionMs ?? 1500) / 1000).toFixed(1);
-    $('zoomMin').value = (c.zoomMin ?? 1.0);
-    $('zoomMax').value = (c.zoomMax ?? 1.25);
-    syncLabels();
-  }
-
-  // ── Form wiring ──────────────────────────────────────────────────────────
-  function syncLabels() {
-    $('durationVal').textContent = parseFloat($('duration').value).toFixed(1) + 's';
-    $('transitionVal').textContent = parseFloat($('transition').value).toFixed(1) + 's';
-    $('zoomMinVal').textContent = parseFloat($('zoomMin').value).toFixed(2) + '×';
-    $('zoomMaxVal').textContent = parseFloat($('zoomMax').value).toFixed(2) + '×';
-  }
-  ['duration', 'transition', 'zoomMin', 'zoomMax'].forEach((id) => $(id).addEventListener('input', syncLabels));
-
-  let order = 'random';
-  function setOrder(v) {
-    order = v === 'sequential' ? 'sequential' : 'random';
-    for (const b of $('order').children) b.classList.toggle('active', b.dataset.order === order);
-  }
-  for (const b of $('order').children) b.addEventListener('click', () => setOrder(b.dataset.order));
-
-  $('collection').addEventListener('change', renderUrls);
-
-  function currentConfig() {
-    // Keep zoomMax >= zoomMin.
-    let zMin = parseFloat($('zoomMin').value);
-    let zMax = parseFloat($('zoomMax').value);
-    if (zMax < zMin) { zMax = zMin; $('zoomMax').value = zMax; syncLabels(); }
-    return {
-      collection: $('collection').value,
-      durationMs: Math.round(parseFloat($('duration').value) * 1000),
-      transitionMs: Math.round(parseFloat($('transition').value) * 1000),
-      zoomMin: zMin,
-      zoomMax: zMax,
-      order,
-    };
-  }
-
-  $('apply').addEventListener('click', () => {
-    send({ type: 'setConfig', config: currentConfig() });
-    pulse($('apply'), 'Applied ✓');
-  });
-  $('rescan').addEventListener('click', () => {
-    send({ type: 'rescan' });
-    pulse($('rescan'), 'Rescanned ✓');
-  });
-
-  function pulse(btn, text) {
-    const old = btn.textContent;
-    btn.textContent = text;
-    btn.disabled = true;
-    setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 1100);
-  }
-
-  // ── URLs ─────────────────────────────────────────────────────────────────
-  function renderUrls() {
-    const base = `${location.origin}/kenburns-slideshow.html`;
-    $('urlBase').textContent = base;
-    const coll = $('collection').value;
-    $('urlColl').textContent = coll ? `${base}?collection=${encodeURIComponent(coll)}` : base;
-  }
-  document.querySelectorAll('[data-copy]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const text = $(btn.dataset.copy).textContent;
-      try { await navigator.clipboard.writeText(text); } catch {}
-      const old = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => btn.textContent = old, 1000);
+  function enableActions() {
+    $('apply').disabled = !online || !!pending || !dirty.size;
+    $('rescan').disabled = !online || !!pending;
+    document.querySelectorAll('[data-copy]').forEach(btn => {
+      btn.disabled = !state || (btn.dataset.copy === 'urlColl' && !$('collection').value);
     });
+  }
+
+  function feedback(message, error = false) {
+    $('feedback').textContent = message;
+    $('feedback').classList.toggle('error', error);
+  }
+
+  function setStatus(connected, message) {
+    online = connected;
+    $('dot').classList.toggle('on', connected);
+    $('statusText').textContent = message;
+    enableActions();
+  }
+
+  function setOrder(value) {
+    for (const button of $('order').children) {
+      const active = button.dataset.order === value;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active);
+    }
+  }
+
+  function displayValues() {
+    $('durationVal').textContent = Number($('duration').value).toFixed(1) + 's';
+    $('transitionVal').textContent = Number($('transition').value).toFixed(1) + 's';
+    for (const key of ['zoomMin', 'zoomMax']) $(key + 'Val').textContent = Number($(key).value).toFixed(2) + '×';
+    const base = location.origin + '/kenburns-slideshow.html';
+    $('urlBase').textContent = base;
+    const name = $('collection').value;
+    $('urlColl').textContent = name ? base + '?collection=' + encodeURIComponent(name) : '—';
+    enableActions();
+  }
+
+  function render() {
+    const c = state.config;
+    const picker = $('collection');
+    const selected = dirty.has('collection') ? picker.value : c.collection;
+    const names = state.collections;
+    picker.replaceChildren();
+    if (!selected) picker.add(new Option('(no playable collection)', ''));
+    else if (!names.includes(selected)) picker.add(new Option(selected + ' (unavailable)', selected));
+    for (const name of names) {
+      const count = state.manifests[name]?.length || 0;
+      picker.add(new Option(`${name} — ${count} image${count === 1 ? '' : 's'}`, name));
+    }
+    picker.value = selected;
+    if (!dirty.has('order')) setOrder(c.order);
+    if (!dirty.has('durationMs')) $('duration').value = c.durationMs / 1000;
+    if (!dirty.has('transitionMs')) $('transition').value = c.transitionMs / 1000;
+    if (!dirty.has('zoom')) {
+      $('zoomMin').value = c.zoomMin;
+      $('zoomMax').value = c.zoomMax;
+    }
+    displayValues();
+  }
+
+  function read(group) {
+    switch (group) {
+      case 'durationMs': return { durationMs: Math.round(Number($('duration').value) * 1000) };
+      case 'transitionMs': return { transitionMs: Math.round(Number($('transition').value) * 1000) };
+      case 'order': return { order: $('order').querySelector('.active').dataset.order };
+      case 'collection': return { collection: $('collection').value };
+      case 'zoom': return { zoomMin: Number($('zoomMin').value), zoomMax: Number($('zoomMax').value) };
+    }
+  }
+
+  function edit(group) {
+    if (!state) return;
+    const matches = Object.entries(read(group)).every(([key, value]) => value === state.config[key]);
+    if (matches && !pending?.edits.has(group)) dirty.delete(group);
+    else dirty.set(group, ++revision);
+    if (!pending) feedback(dirty.size ? 'Unsaved changes. Press Esc to revert the focused setting.' : '');
+    displayValues();
+  }
+
+  for (const [id, group] of Object.entries(fields)) {
+    $(id).addEventListener('input', () => {
+      if (group === 'zoom' && Number($('zoomMin').value) > Number($('zoomMax').value)) {
+        $('zoomMax').value = $('zoomMin').value;
+      }
+      edit(group);
+    });
+  }
+  for (const button of $('order').children) {
+    button.addEventListener('click', () => { setOrder(button.dataset.order); edit('order'); });
+  }
+  $('collection').addEventListener('change', () => edit('collection'));
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !state) return;
+    const group = e.target.dataset.order ? 'order' : fields[e.target.id] || e.target.id;
+    if (dirty.delete(group)) {
+      render();
+      if (!pending) feedback(dirty.size ? 'Other settings still have unsaved changes.' : 'Reverted.');
+    }
   });
 
-  // ── Preview scaling ──────────────────────────────────────────────────────
+  function finish(ok, reason) {
+    const { type, edits, timer } = pending;
+    clearTimeout(timer);
+    pending = null;
+    if (ok) {
+      for (const [key, value] of edits) {
+        if (dirty.get(key) === value) dirty.delete(key);
+      }
+      render();
+      const done = type === 'setConfig' ? 'Applied.' : 'Rescanned.';
+      feedback(done + (dirty.size ? ' You still have unsaved changes.' : ''));
+    } else {
+      feedback(reason || 'Request failed. Check the server and retry.', true);
+    }
+    enableActions();
+  }
+
+  function request(type) {
+    if (!online || pending || ws.readyState !== WebSocket.OPEN) return;
+    const id = String(++requestId);
+    const message = { type, id };
+    const edits = new Map();
+    if (type === 'setConfig') {
+      if (!dirty.size) return;
+      message.config = {};
+      for (const [key, value] of dirty) {
+        edits.set(key, value);
+        Object.assign(message.config, read(key));
+      }
+    }
+    const timer = setTimeout(() => finish(false, 'No confirmation after 2 seconds. Check settings and retry.'), 2000);
+    pending = { id, type, edits, timer };
+    enableActions();
+    feedback(type === 'setConfig' ? 'Applying…' : 'Rescanning…');
+    try { ws.send(JSON.stringify(message)); }
+    catch { finish(false, 'Could not send the request. Check the connection.'); }
+  }
+  $('apply').addEventListener('click', () => request('setConfig'));
+  $('rescan').addEventListener('click', () => request('rescan'));
+
+  function connect() {
+    const socket = new WebSocket(proto + '//' + location.host);
+    ws = socket;
+    socket.onmessage = e => {
+      if (socket !== ws) return;
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (!m) return;
+      if (m.type === 'sync' || m.type === 'kenburns:update') {
+        if (!m.kenburns?.config || !Array.isArray(m.kenburns.collections) || !m.kenburns.manifests) return;
+        state = m.kenburns;
+        render();
+        setStatus(true, 'connected');
+      } else if (pending && m.type === pending.type + ':result' && m.id === pending.id) {
+        finish(m.ok === true, m.reason);
+      }
+    };
+    socket.onclose = () => {
+      if (ws !== socket) return;
+      ws = null;
+      if (pending) finish(false, 'Disconnected without confirmation. Check settings before retrying.');
+      setStatus(false, 'offline — reconnecting…');
+      setTimeout(start, 2000);
+    };
+  }
+
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    let reset;
+    button.addEventListener('click', async () => {
+      const field = $(button.dataset.copy);
+      clearTimeout(reset);
+      button.textContent = 'Copy';
+      $('copyStatus').textContent = '';
+      try {
+        await navigator.clipboard.writeText(field.textContent);
+        button.textContent = 'Copied';
+        reset = setTimeout(() => { button.textContent = 'Copy'; }, 1200);
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(field);
+        const selection = getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        $('copyStatus').textContent = 'Clipboard unavailable. Copy the selected URL manually.';
+      }
+    });
+  }
+
   function scalePreview() {
     const box = document.querySelector('.preview');
-    const iframe = $('preview');
-    if (!box || !iframe) return;
-    iframe.style.transform = `scale(${box.clientWidth / 1920})`;
+    $('preview').style.transform = `scale(${box.clientWidth / 1920})`;
   }
   window.addEventListener('resize', scalePreview);
   window.addEventListener('load', scalePreview);
-  scalePreview();
 
-  connect();
+  async function start() {
+    enableActions();
+    function unsupported() {
+      setStatus(false, 'Requires the bundled server');
+      document.querySelectorAll('.card').forEach(card => { card.hidden = true; });
+      $('modeHelp').hidden = false;
+    }
+    if (!/^https?:$/.test(location.protocol) || location.pathname !== '/control.html') return unsupported();
+    try {
+      const health = await fetch('/health', { method: 'HEAD', cache: 'no-store', redirect: 'error' });
+      if (!health.ok || health.headers.get('X-SlowPan-Panel') !== '1') return unsupported();
+    } catch {
+      setStatus(false, 'offline — reconnecting…');
+      setTimeout(start, 2000);
+      return;
+    }
+    if (!$('preview').hasAttribute('src')) $('preview').src = '/kenburns-slideshow.html';
+    scalePreview();
+    connect();
+  }
+  start();
 })();
 </script>
 </body>

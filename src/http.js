@@ -60,7 +60,7 @@ export function createHttp(settings, overlayDir, mediaRoot) {
         if (route === '' || route === 'control') {
           return res.writeHead(302, { location: route ? '/control.html' : '/kenburns-slideshow.html' }).end();
         }
-        if (route === 'health') return res.writeHead(200).end('ok');
+        if (route === 'health') return res.writeHead(200, { 'X-SlowPan-Panel': '1' }).end('ok');
         if (pages.has(route)) return await serve(req, res, join(overlayDir, route));
       }
       if (route === 'media' && parts.length === 4 && segment(folder) && isImage(file)) {
