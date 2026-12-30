@@ -8,6 +8,18 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.33] — 2026-12-30
+
+### Streamer.bot actions
+
+- Re-paste Push and the optional switch, compile and save both in the same
+  blocking queue. Pass a nonempty `value` to switch collections.
+- Skip broken folders, keep paths in the log and use a playable fallback.
+  Invalid numbers produce a warning and finite defaults.
+- Preserve literal plus and percent characters in Streamer.bot 1.0.7 HTTP
+  mappings. Five similar filenames returned distinct, correct images in two
+  isolated trials. The previous Push still works with ordinary media names.
+
 ## [1.0.31] — 2026-12-30
 
 ### Streamer.bot source URL change
