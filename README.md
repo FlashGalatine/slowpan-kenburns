@@ -49,10 +49,13 @@ Then add a **Browser Source** (OBS/Streamlabs; XSplit: *Webpage*) pointing at th
 `http://127.0.0.1:7090/kenburns-slideshow.html`), sized to your canvas (e.g.
 1920×1080). That's it — you'll see the bundled `sample` collection panning.
 
-**Tune it live** from the control panel the server also prints —
-`http://127.0.0.1:7090/control.html`: pick a collection, adjust hold/crossfade/zoom, and
-copy Browser Source URLs. Changes save to `config.json` and push to every OBS source
-instantly.
+**Tune it live** at the control panel URL printed by the bundled server
+(normally `http://127.0.0.1:7090/control.html`). Apply sends your edited fields
+only. The zoom limits travel together. Other controls reflect live edits from
+other panels. Press Esc to undo the focused change. Wait for confirmation
+before assuming a save or rescan worked. If confirmation times out, check the
+settings before retrying. If Copy fails, copy the selected text manually.
+The panel and live preview require the bundled server.
 
 ![The SlowPan control panel — live output preview, collection picker with image counts, Random/Sequential toggle, hold / crossfade / zoom sliders, and copyable OBS Browser Source URLs](docs/control-panel.png)
 

@@ -19,7 +19,7 @@ function launchOptions() {
 }
 
 // Register both guards before any page or frame can load the transport.
-export async function browserLab(t, ports, { endpoint, allowMissing = false } = {}) {
+export async function browserLab(t, ports, { endpoint, allowMissing = false, intercept, localPage } = {}) {
   assert.ok(ports.length && ports.every(p => Number.isInteger(p) && p > 10000 && p <= 65535));
   const allowed = new Set(ports.map(p => LOOPBACK + ':' + p));
   let chromium;
@@ -39,6 +39,7 @@ export async function browserLab(t, ports, { endpoint, allowMissing = false } = 
   const sockets = [];
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
+    if (url.protocol === 'file:' && url.href === localPage) return route.continue();
     if (url.protocol === 'http:' && allowed.has(url.host)) return route.continue();
     violations.push(url.origin);
     return route.abort();
@@ -47,7 +48,8 @@ export async function browserLab(t, ports, { endpoint, allowMissing = false } = 
     const url = new URL(socket.url());
     if (url.protocol === 'ws:' && allowed.has(url.host)) {
       sockets.push(url.href);
-      socket.connectToServer();
+      const server = socket.connectToServer();
+      if (intercept) intercept(socket, server);
     } else {
       violations.push(url.origin);
       return socket.close();
