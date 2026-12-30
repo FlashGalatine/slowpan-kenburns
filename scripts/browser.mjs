@@ -68,7 +68,14 @@ export async function browserLab(t, ports, { endpoint, allowMissing = false, int
           opacity: Number(getComputedStyle(this.parentElement).opacity),
         });
       }
-      return animate.call(this, frames, timing);
+      const animation = animate.call(this, frames, timing);
+      if (this.matches('.kb-layer.visible')) {
+        const slide = window.slideStarts.at(-1);
+        animation.finished.then(() => {
+          slide.full = { time: performance.now(), opacity: Number(getComputedStyle(this).opacity) };
+        }, () => { /* Profile mismatch cancelled the fade. */ });
+      }
+      return animation;
     };
   }, endpoint);
   cleanup(t, async () => {

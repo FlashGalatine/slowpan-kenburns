@@ -13,7 +13,7 @@
     "smoke": "node scripts/smoke.mjs",
     "test": "npm run smoke && npm run verify && npm run verify:render",
     "verify": "node --test scripts/server.test.mjs scripts/policy.test.mjs scripts/state.test.mjs",
-    "verify:render": "node --test scripts/render.test.mjs scripts/playback.test.mjs scripts/recovery.test.mjs scripts/panel.test.mjs",
+    "verify:render": "node --test --test-concurrency=3 scripts/render.test.mjs scripts/playback.test.mjs scripts/recovery.test.mjs scripts/panel.test.mjs scripts/transport.test.mjs",
     "verify:cs": "node --test scripts/action.test.mjs"
   },
   "dependencies": {

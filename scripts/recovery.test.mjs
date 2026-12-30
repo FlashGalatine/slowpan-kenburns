@@ -11,7 +11,10 @@ async function mapped(t, query = '') {
   const bot = await mockBot(t, dir);
   bot.state.action = 'receipt-only';
   const lab = await browserLab(t, [bot.port], { endpoint: bot.endpoint });
-  const page = await openPage(lab, bot.overlay + query);
+  // Establish the transport timers before controlling the image retry clock.
+  const receipt = lab.context.waitForEvent('console', { predicate: msg => msg.text().includes('Push queued.') });
+  const page = await openPage(lab, bot.overlay + '&sbdebug=1' + query.replace('?', '&'));
+  await receipt;
   const warnings = [];
   page.on('console', msg => { if (msg.type() === 'warning') warnings.push(msg.text()); });
   const kb = bot.payload().kenburns;
