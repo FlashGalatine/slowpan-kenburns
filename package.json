@@ -1,6 +1,6 @@
 {
   "name": "slowpan-kenburns",
-  "version": "1.0.13",
+  "version": "1.0.17",
   "description": "A theme-agnostic Ken Burns (slow pan/zoom) slideshow background for OBS browser sources — point it at a folder of images.",
   "license": "MIT",
   "author": "Ashe \"Flash\" Galatine <AsheJunius@gmail.com>",
@@ -13,6 +13,6 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
-    "ws": "^8.18.0"
+    "ws": "^8.23.4"
   }
 }

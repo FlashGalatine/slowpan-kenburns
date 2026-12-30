@@ -35,7 +35,16 @@ keep working; to migrate, rename both maps, update `MEDIA_BASE` in the action
 
 ![Streamer.bot HTTP Server settings — Port 7474 with Mappings (screenshot shows the older un-namespaced names media/overlay)](2HTTPServer.png)
 
-## 2. Import the action
+## 2. Create the queue and action
+
+Create one **blocking** action queue called `SlowPan` for this installation.
+Assign `Kenburns Push` and any collection switch to it. This serializes scans
+and switches so an earlier scan cannot finish after a switch and put the old
+collection back on screen. Check existing actions too when upgrading.
+
+In a separate Streamer.bot 1.0.7 test with Tally, overlapping runs of the
+same action mixed arguments in 25 of 25 trials on the Default queue and
+0 of 25 on a blocking queue. Verify your own queue off air with two sources.
 
 Actions → Right Click on Actions list → "Add" named **exactly** `Kenburns Push` (the name matters — the overlay
 does `DoAction { name: "Kenburns Push" }` on connect to pull current state).
@@ -43,7 +52,8 @@ does `DoAction { name: "Kenburns Push" }` on connect to pull current state).
 ![Streamer.bot Edit Action dialog — Name set to "Kenburns Push", Enabled](3NewAction.png)
 
 And then, Right Click on Sub-Actions list → "Add" → **Core → C# → Execute C# Code**, paste [`../streamerbot/kenburns-push.cs`](../streamerbot/kenburns-push.cs),
-edit `ROOT` and `MEDIA_BASE` at the top, and **Compile** — it must report success.
+edit `ROOT` and `MEDIA_BASE` at the top, then **Compile** and **Save**.
+Confirm the action is enabled and assigned to the blocking queue.
 
 ![Streamer.bot Execute C# Code sub-action — the Compiling Log shows "Compiled successfully!"](5Compile.png)
 
@@ -57,9 +67,14 @@ Optional persisted global variables override the defaults:
 http://127.0.0.1:7474/slowpan-overlay/kenburns-slideshow.html?transport=sb
 ```
 
+Verify that the selected instance serves the page and an image. The success
+reply to `DoAction` confirms that the request was queued. Check for the
+`kenburns:update` broadcast and a visible image before putting the source on air.
+
 ## Switching collections live
 
-Make a second action whose C# sets the variable then re-runs the push:
+Create `Kenburns Set Collection` in the same blocking queue. Supply a string
+argument named `value` before running this C# so the switch can update the selection.
 
 ```csharp
 public class CPHInline {

@@ -1,6 +1,12 @@
 # SlowPan remediation plan
 
-Reviewed **30 December 2026** against [main at 26a9a0e](https://github.com/FlashGalatine/slowpan-kenburns/commit/26a9a0e0801a07714b5efeb09ac4dea79cd81270), package 1.0.13. Only a README line changed since the October audit. All implementation and deployment work below is pending.
+Reviewed **30 December 2026** against [main at 26a9a0e](https://github.com/FlashGalatine/slowpan-kenburns/commit/26a9a0e0801a07714b5efeb09ac4dea79cd81270), package 1.0.13. The inventory, counts and measurements below describe the audit baseline.
+
+## Implementation record
+
+- **Sprint 0** raises the `ws` floor and lock to 8.23.4 and documents dependency refresh, loopback and the shared blocking queue. Queue configuration and broadcast verification remain per-installation checks.
+
+## Audit priorities
 
 **Before standalone use**, update the bundled server’s WebSocket dependency and verify the server safeguards in Sprints 0–3. **Both modes need a playback fix.** With sequential images A, B and C, an unchanged update after B replayed A. The next image should be C, even when another OBS source connects.
 
@@ -38,7 +44,7 @@ The November plan carried **33** findings from 42 audit records. SLP-33 belongs 
 | December additions | 1 | 2 | 4 | 0 | 7 |
 | Total | 2 | 6 | 25 | 7 | 40 |
 
-**39 items are active.** SLP-07 remains deferred. Counts include documentation and test work. The December ratings are proposed priorities for this plan.
+**39 items were active at review.** SLP-07 remains deferred. Counts include documentation and test work. The December ratings are proposed priorities for this plan.
 
 | New ID | Severity | Finding |
 | --- | --- | --- |

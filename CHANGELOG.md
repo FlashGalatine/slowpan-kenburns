@@ -8,6 +8,16 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.17] — 2026-12-30
+
+### Security and setup
+
+- Update the bundled server to `ws` 8.23.4. Stop it, run `npm ci --omit=dev`
+  in the updated folder, then restart. Both launchers reuse existing dependencies.
+  Keep the server on loopback.
+- Place `Kenburns Push` and collection switches in one blocking queue.
+  Check for a broadcast and a decoded image after the queue receipt.
+
 ## [1.0.13] — 2026-07-29
 
 ### Added

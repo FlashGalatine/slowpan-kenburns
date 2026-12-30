@@ -42,7 +42,7 @@ options below run from that folder.
 Requires [Node.js](https://nodejs.org/) 18+.
 
 ```
-npm install
+npm ci --omit=dev
 npm start
 ```
 
@@ -59,6 +59,12 @@ instantly.
 
 **Windows:** double-click [`start.bat`](start.bat) instead (it installs deps and
 copies the config on first run). macOS/Linux: [`start.sh`](start.sh).
+
+**Upgrading an existing copy** requires a dependency refresh. Stop the server,
+keep your `config.json` and images, and update the project files including
+`package-lock.json`. Run `npm ci --omit=dev` in that folder before restarting.
+Both launchers skip installation if `node_modules` already exists. Use `npm ci`
+instead when developing or running the full tests.
 
 ### Add your own images
 
@@ -87,8 +93,11 @@ hosts the overlay + images and a small C# action supplies the image list. Full s
    the `overlay` folder. (Namespaced so SlowPan coexists with sibling Streamer.bot
    components on the same HTTP server; any prefix works if you keep `MEDIA_BASE` and
    the source URL consistent.)
-3. Import [`streamerbot/kenburns-push.cs`](streamerbot/kenburns-push.cs) into an action
-   named `Kenburns Push`.
+3. Create a **blocking** action queue named `SlowPan`. Create `Kenburns Push` in
+   that queue, paste [the C#](streamerbot/kenburns-push.cs), edit `ROOT` and
+   `MEDIA_BASE`, then compile and save. Use the same queue for collection switches
+   so a simultaneous sync cannot overwrite the switch with an older selection.
+   Verify the resulting picture. A successful `DoAction` reply confirms queueing only.
 4. Browser Source URL: `http://127.0.0.1:7474/slowpan-overlay/kenburns-slideshow.html?transport=sb`.
 
 ---
@@ -101,7 +110,7 @@ Editing `config.json` while the server runs updates overlays live.
 | Key | Default | Meaning |
 |---|---|---|
 | `port` | `7090` | HTTP + WebSocket port |
-| `host` | `127.0.0.1` | Bind address |
+| `host` | `127.0.0.1` | Keep this on loopback. The bundled server has no login. Anyone who can reach it may change playback or read served media. |
 | `mediaDir` | `./collections` | Folder holding collection sub-folders |
 | `collection` | `sample` | Default collection to play |
 | `durationMs` | `8000` | Time each image is on screen (excl. crossfade) |
