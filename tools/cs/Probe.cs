@@ -21,11 +21,12 @@ public class Probe
     {
         if (persisted) Globals[key] = value;
     }
-    public bool RunAction(string name)
+    public bool RunAction(string name, bool runImmediately = true)
     {
+        if (!runImmediately) throw new Exception("Switch must run in the current queue");
         Requested = name;
         SelectionAtPush = GetGlobalVar<string>("kenburns.collection", true);
-        return true;
+        return new CPHInline { CPH = this }.Execute();
     }
     public void LogInfo(string text) {}
     public void LogWarn(string text) { Warnings.Add(text); }
@@ -37,14 +38,16 @@ public class Probe
     }
     public static void Main(string[] args)
     {
+        System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("fr-FR");
         var probe = new Probe();
         for (int i = 1; i < args.Length; i += 3)
         {
             var store = args[i] == "global" ? probe.Globals : probe.Arguments;
             store[args[i + 1]] = args[i + 2];
         }
-        if (args[0] == "switch") new Switch { CPH = probe }.Execute();
-        bool ok = new CPHInline { CPH = probe }.Execute();
+        bool ok = args[0] == "switch"
+            ? new Switch { CPH = probe }.Execute()
+            : new CPHInline { CPH = probe }.Execute();
         Console.WriteLine(String.Join("|", new string[] {
             ok ? "ok" : "failed", Encode(probe.Requested), Encode(probe.SelectionAtPush),
             Encode(String.Join("\n", probe.Warnings.ToArray())), Encode(probe.Broadcast)
