@@ -8,6 +8,16 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.25] — 2026-12-30
+
+### Playback timing and framing
+
+- Default slide starts are now 9.5 seconds apart. Hold begins at full opacity.
+  Use 6.5 seconds Hold and 1.5 seconds Crossfade to retain an 8-second cadence.
+- Preserve position on reconnect, duplicate state and timing changes. Wait for
+  the outgoing fade before replacing a layer. Avoid consecutive shuffle repeats.
+- Keep the image over the stage at extreme pan and zoom settings.
+
 ## [1.0.23] — 2026-12-30
 
 ### Playback settings and media
