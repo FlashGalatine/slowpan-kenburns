@@ -42,8 +42,6 @@
     position: absolute;
     inset: 0;
     opacity: 0;
-    /* Crossfade duration is set live via --fade. */
-    transition: opacity var(--fade, 1500ms) ease-in-out;
     will-change: opacity;
   }
   .kb-layer.visible {
@@ -119,6 +117,9 @@
     let activeLayer = 0;
     let advanceTimer = null;
     let runToken = 0;
+    let faded = Promise.resolve();
+    let lastPlayed = null;
+    let playbackKey;
 
     // ── Helpers ───────────────────────────────────────────────────────────
     function rand(min, max) { return min + Math.random() * (max - min); }
@@ -145,6 +146,10 @@
     function buildPlaylist() {
       const imgs = currentImages();
       playlist = cfg.order === 'sequential' ? imgs.slice() : shuffle(imgs);
+      if (cfg.order !== 'sequential' && playlist.length > 1 && playlist[0] === lastPlayed) {
+        const i = 1 + Math.floor(Math.random() * (playlist.length - 1));
+        [playlist[0], playlist[i]] = [playlist[i], playlist[0]];
+      }
       playIndex = 0;
     }
 
@@ -163,66 +168,70 @@
 
       return imgEl.animate(
         [
-          { transform: `scale(${s0}) translate(${tx0}%, ${ty0}%)` },
-          { transform: `scale(${s1}) translate(${tx1}%, ${ty1}%)` },
+          { transform: `translate(${tx0}%, ${ty0}%) scale(${s0})` },
+          { transform: `translate(${tx1}%, ${ty1}%) scale(${s1})` },
         ],
         { duration: durationMs, easing: 'ease-out', fill: 'forwards' },
       );
     }
 
-    // ── Slide loop ──────────────────────────────────────────────────────────
-    function showNext(token) {
-      if (token !== runToken) return;
-      if (playlist.length === 0) return;
+    // Fade both layers on the same timeline. A change during the transition
+    // must wait before it can re-use either image element.
+    function fade(layer, visible, duration) {
+      layer.classList.toggle('visible', visible);
+      const opacity = visible ? [0, 1] : [1, 0];
+      return layer.animate({ opacity }, { duration, easing: 'ease-in-out' }).finished;
+    }
 
+    async function showNext(token) {
+      await faded;
+      if (token !== runToken || playlist.length === 0) return;
       const url = playlist[playIndex];
       const nextLayer = 1 - activeLayer;
-      const layerEl = layers[nextLayer];
-      const imgEl = layerEl.querySelector('img');
+      const incoming = layers[nextLayer];
+      const outgoing = layers[activeLayer];
+      const image = incoming.querySelector('img');
 
-      layerEl.style.setProperty('--fade', cfg.transitionMs + 'ms');
-
-      const begin = () => {
+      try {
+        image.src = url;
+        await image.decode();
+      } catch {
         if (token !== runToken) return;
-        try { imgEl.getAnimations().forEach((a) => a.cancel()); } catch {}
-        kenBurns(imgEl, cfg.durationMs + cfg.transitionMs);
-
-        layerEl.classList.add('visible');
-        layers[activeLayer].classList.remove('visible');
-        activeLayer = nextLayer;
-
-        playIndex++;
-        if (playIndex >= playlist.length) {
-          buildPlaylist();
-        }
-
-        advanceTimer = setTimeout(() => showNext(token), cfg.durationMs);
-      };
-
-      if (imgEl.src === url && imgEl.complete) {
-        begin();
-      } else {
-        imgEl.onload = () => { imgEl.onload = null; begin(); };
-        imgEl.onerror = () => {
-          imgEl.onerror = null;
-          if (token !== runToken) return;
-          playIndex++;
-          if (playIndex >= playlist.length) buildPlaylist();
-          showNext(token);
-        };
-        imgEl.src = url;
+        if (++playIndex >= playlist.length) buildPlaylist();
+        advanceTimer = setTimeout(() => showNext(token), 250);
+        return;
       }
+      if (token !== runToken) return;
+      const { durationMs: hold, transitionMs: crossfade } = cfg;
+      image.getAnimations().forEach(motion => motion.cancel());
+      kenBurns(image, hold + 2 * crossfade);
+      const animations = [fade(incoming, true, crossfade)];
+      if (outgoing.classList.contains('visible')) {
+        // An operator can lengthen the fade for the next slide. Stretch any
+        // remaining pan to the new boundary without jumping back in time.
+        const motion = outgoing.querySelector('img').getAnimations()[0];
+        if (motion && motion.playState === 'running') {
+          const remaining = motion.effect.getTiming().duration - motion.currentTime;
+          if (remaining > 0 && remaining < crossfade) motion.updatePlaybackRate(remaining / crossfade);
+        }
+        animations.push(fade(outgoing, false, crossfade));
+      }
+      faded = Promise.all(animations).catch(() => {});
+      activeLayer = nextLayer;
+      lastPlayed = url;
+      if (++playIndex >= playlist.length) buildPlaylist();
+
+      // Hold starts at full opacity, including on the very first slide.
+      await faded;
+      if (token === runToken) advanceTimer = setTimeout(() => showNext(token), hold);
     }
 
     function restart() {
-      runToken++;
-      const token = runToken;
-      if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
-
+      const token = ++runToken;
+      clearTimeout(advanceTimer);
       buildPlaylist();
-
-      if (playlist.length === 0) {
-        layers.forEach((l) => l.classList.remove('visible'));
+      if (!playlist.length) {
+        layers.forEach(layer => layer.classList.remove('visible'));
         showHint();
         return;
       }
@@ -260,6 +269,9 @@
         cfg = { ...cfg, ...kb.config };
       }
       manifests = (kb.manifests && typeof kb.manifests === 'object') ? kb.manifests : {};
+      const key = JSON.stringify([currentCollection(), cfg.order, currentImages()]);
+      if (key === playbackKey && playlist.length) return;
+      playbackKey = key;
       restart();
     }
 

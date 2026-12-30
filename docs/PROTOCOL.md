@@ -42,7 +42,11 @@ Both carry the same `kenburns` payload; `sync` is sent once on connect (state re
   - Streamer.bot: absolute URLs to SB's HTTP server (`http://127.0.0.1:7474/slowpan-media/<coll>/<file>`, per the action's `MEDIA_BASE`).
 - The overlay picks its collection from `?collection=<name>` (per source) if that
   collection exists in `manifests`, else `config.collection`.
-- `collections` is not required by the renderer; it's there for a future control UI.
+- The panel uses `collections` to list folders. Repeating a snapshot leaves
+  the current playlist in place. Only an effective collection, order or image
+  list change restarts it. Timing and zoom changes apply on the next slide.
+- Hold is the time at full opacity. Starts are `durationMs + transitionMs`
+  apart and motion lasts `durationMs + 2 × transitionMs`, including fade-out.
 
 ## Transports
 
