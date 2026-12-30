@@ -1,37 +1,55 @@
 # Running SlowPan inside Streamer.bot
 
-If you already run [Streamer.bot](https://streamer.bot/), you don't need the bundled
-Node server — SB hosts the overlay + images and a small C# action supplies the image
-list. Verified against Streamer.bot **1.0.4**.
+[Streamer.bot](https://streamer.bot/) serves the page and images. A C# action
+scans the folders and sends playback settings. This mode uses persisted
+globals and Push. The Node control panel, `config.json` and file watchers
+are unavailable here. Use the [bundled server](../README.md#option-a--bundled-server)
+if you want those controls.
+
+The [off-air checks](ACCEPTANCE.md) used two isolated Streamer.bot **1.0.7**
+copies. The **1.0.4** screenshots below show older dialogs. Follow the text
+for current mapping names, actions and queue settings.
+
+**On upgrade**, save copies of your old mappings, actions, queue assignments,
+globals and Browser Source settings. Update the overlay files, re-paste Push
+and the optional switch, compile and save both, then add the instance name
+to existing URLs. Test each installation independently before using it on air.
 
 ## 1. Enable the two servers
 
-Both live under Streamer.bot → **Servers/Clients**. (Screenshots are from Streamer.bot 1.0.4.)
+In **Servers/Clients**, check the addresses and ports before starting
+either server. Use loopback for both. Only map folders intended for serving.
 
 ### WebSocket Server
 
-Use **Address** `127.0.0.1` and a dedicated local port (normally `8080`).
-The raw client does not implement authentication. If the server advertises an
-authentication challenge, keep its protection in place and use the bundled
-Node server. Never put a password in a Browser Source URL.
+Use **Address** `127.0.0.1`, a dedicated local port (normally `8080`)
+and endpoint `/`. Check the exact instance name you will use below.
+Authentication was off by default in the clean 1.0.7 test copies.
+Local clients on an unprotected socket can request other actions too.
+The SlowPan client cannot answer an authentication challenge. Keep existing
+protection in place and use the bundled server if a challenge is present.
+Never put a password in a Browser Source URL.
 
 ### HTTP Server
 
-Enable it (default **Port** `7474`), then under **Mappings** add two Path → Folder rows:
+Use **Address** `127.0.0.1` and **Port** `7474` or another free HTTP port.
+Under **Mappings** add these two rows.
 
 | Path | Folder |
 |---|---|
 | `slowpan-media` | `…\SlowPan\collections` |
 | `slowpan-overlay` | `…\SlowPan\overlay` |
 
-`slowpan-media` must match `MEDIA_BASE` in the action; `slowpan-overlay` serves the HTML
-and `panel-client-sb.js` (they live in the same folder, so the relative include resolves).
+Start the servers. Open `/slowpan-overlay/kenburns-slideshow.html`,
+`/slowpan-overlay/panel-client-sb.js` and `/slowpan-media/sample/01-slate.jpg`
+on the HTTP server. Check for the expected page, JavaScript and picture.
+The page needs the instance parameter in step 3 for playback. Keep the
+overlay files together. The media mapping and `ROOT` must refer to the same
+directory. Avoid mapping the entire project or settings directory.
 
-The prefixes are namespaced so SlowPan coexists with sibling Streamer.bot components
-sharing the same HTTP server. Any names work — just keep the map, `MEDIA_BASE`, and the
-Browser Source URL consistent. Existing installs using the older `media`/`overlay` names
-keep working; to migrate, rename both maps, update `MEDIA_BASE` in the action
-(re-Compile), and update the OBS source URL together.
+If you already use the short names `media` and `overlay` in the old screenshot,
+keep them consistent with `MEDIA_BASE` and the source URL. When renaming,
+change the mappings, recompile the action and update the URL together.
 
 **Filenames on 1.0.7.** Keep `STREAMERBOT_HTTP` enabled for Streamer.bot
 mappings. The updated Push preserves literal plus and percent characters
@@ -39,7 +57,7 @@ through the server’s second decoding step. Older actions can select a file
 with spaces instead of plus signs. For a different HTTP host that decodes
 paths only once, set this flag to `false`. Test the actual picture.
 
-![Streamer.bot HTTP Server settings — Port 7474 with Mappings (screenshot shows the older un-namespaced names media/overlay)](2HTTPServer.png)
+![Older HTTP Server dialog with redacted paths and the historical media and overlay mappings](2HTTPServer.png)
 
 ## 2. Create the queue and action
 
@@ -48,26 +66,34 @@ Assign `Kenburns Push` and any collection switch to it. This serializes scans
 and switches so an earlier scan cannot finish after a switch and put the old
 collection back on screen. Check existing actions too when upgrading.
 
-In a separate Streamer.bot 1.0.7 test with Tally, overlapping runs of the
-same action mixed arguments in 25 of 25 trials on the Default queue and
-0 of 25 on a blocking queue. Verify your own queue off air with two sources.
+1. In **Actions & Queues → Actions**, add an enabled action named exactly
+   `Kenburns Push`. Select `SlowPan` as its queue and leave **Concurrent** off.
+2. Under **Sub-Actions**, add **Core → C# → Execute C# Code** and paste the
+   entire [Push source](../streamerbot/kenburns-push.cs).
+3. Change `ROOT` to the absolute path of the folder that contains the
+   collections. Set `MEDIA_BASE` to the media URL with the correct port
+   and mapping, for example `http://127.0.0.1:7474/slowpan-media`.
+   Omit the trailing slash.
+4. **Compile** and check the log for success. **Save** the sub-action and
+   action, then save the Streamer.bot configuration. No added assembly
+   references or chat triggers are needed.
 
-Actions → Right Click on Actions list → "Add" named **exactly** `Kenburns Push` (the name matters — the overlay
-does `DoAction { name: "Kenburns Push" }` on connect to pull current state).
+![Older Execute C# Code dialog showing the Compile and Save controls and a successful compile log](5Compile.png)
 
-![Streamer.bot Edit Action dialog — Name set to "Kenburns Push", Enabled](3NewAction.png)
-
-And then, Right Click on Sub-Actions list → "Add" → **Core → C# → Execute C# Code**, paste [`../streamerbot/kenburns-push.cs`](../streamerbot/kenburns-push.cs),
-edit `ROOT` and `MEDIA_BASE` at the top, then **Compile** and **Save**.
-Confirm the action is enabled and assigned to the blocking queue.
-
-![Streamer.bot Execute C# Code sub-action — the Compiling Log shows "Compiled successfully!"](5Compile.png)
-
-Optional persisted global variables override the defaults:
+Optional persisted string globals override the defaults. Use
 `kenburns.collection`, `kenburns.durationMs`, `kenburns.transitionMs`,
-`kenburns.zoomMin`, `kenburns.zoomMax`, `kenburns.order`.
+`kenburns.zoomMin`, `kenburns.zoomMax` and `kenburns.order`.
+Use plain integers for milliseconds (`8000`), a decimal point for zoom
+(`1.25`) and `random` or `sequential` for order. The
+[playback ranges](PROTOCOL.md#commands-and-replies) match the Node server.
+Invalid numbers log a warning and use defaults. Run **Kenburns Push**
+after editing a global or changing files. Keep Hold at `8000` for
+9.5 seconds between slide starts with a 1.5-second fade.
 
 ## 3. Add the Browser Source
+
+In OBS, leave **Local file** off and set the Browser Source size to match
+the canvas. Start with the HTTP URL below.
 
 ```
 http://127.0.0.1:7474/slowpan-overlay/kenburns-slideshow.html?transport=sb&sbinstance=Studio%20A
@@ -88,11 +114,18 @@ or leave the shared setup disabled. This check provides no authentication.
 - `Kenburns Push` is the default action. To rename it, set
   `window.__SB_SYNC_ACTION` before the transport loads. An empty string
   enables listening only. An optional `sbaction` query must match the configured
-  name. A URL cannot select a different action.
+  name. A URL cannot select a different action. If you rename Push, update
+  the switch's `RunAction` call too.
+- For a separate source, append `&collection=my-photos` to pin an exact
+  folder. Use URL encoding for spaces and special characters. A missing or
+  empty pin falls back to the effective default.
 
-Verify that the selected instance serves the page and an image. The success
-reply to `DoAction` confirms that the request was queued. Check for the
-`kenburns:update` broadcast and a visible image before putting the source on air.
+Verify that the selected instance owns both endpoints. After checking Hello,
+the client subscribes to `General.Custom` and waits for acceptance before
+requesting Push. A successful `DoAction` reply confirms queueing. Check for a
+`kenburns:update` broadcast and a visible image before putting the source
+on air. On disconnect, SlowPan pauses new image requests. It clears the old
+image if the next instance name is wrong.
 
 ## Switching collections live
 
@@ -101,8 +134,10 @@ blocking queue as Push, add **Execute C# Code**, paste this snippet, compile
 and save. It reads the string argument `value` and runs Push immediately in
 the current queue. No chat command or trigger is needed.
 
-- For a fixed selection, add **Set Argument** before the C# and set `value` to
-  the exact folder name. Remove that step when using a caller-supplied value.
+- For a fixed selection, add [Set Argument](https://docs.streamer.bot/api/sub-actions/core/arguments/set-argument)
+  before the C#. Use `value` as the variable name, without percent signs.
+  Set its value to the exact folder name and turn off **Auto Type** to keep
+  it as text. Remove this step when using a caller-supplied value.
 - For a dynamic selection, send an explicit argument with `DoAction`.
 
 ```json
@@ -136,18 +171,24 @@ arrives and the picture changes before relying on a switch.
 ## Troubleshooting
 
 Append `&sbdebug=1` to the configured URL and watch the browser console.
+Use the Streamer.bot action log for folder paths and field warnings.
 
-| Last log line | Cause | Fix |
+| Symptom | Likely cause | Fix |
 |---|---|---|
 | Offline or missing Hello | Server unavailable | Check the loopback address and `sbport` |
 | Wrong instance | Another profile owns the port | Check the exact name before switching profiles |
+| Authentication requires another transport | The server offered a challenge | Keep authentication in place and use the bundled Node option. |
 | Subscription refused or timed out | No Custom event subscription | Confirm server permissions and reconnect |
 | Action rejected or no action reply | Push missing or unavailable | Verify the enabled name, compile and save |
 | Default queue | Overlapping actions may mix arguments | Use the dedicated blocking queue |
 | Push queued but no update | No matching broadcast | Review the Push action log and queue |
 | No decoded image | Missing or unreadable media | Match the HTTP mapping to `ROOT` and `MEDIA_BASE` |
+| Images unavailable | Missing files or bad mapping | Open an image directly. Check the actual pixels for similar names. The player retries automatically. |
+| Check the slideshow action and media folder | Push reported `kenburns:error` | Check the local log, restore the root and run Push again. |
+| No playable collection | All lists are empty | Add a supported file directly inside a collection and run Push. |
+| No change after switching | A source is pinned, `value` is missing or the folder is empty | Check the URL, argument, saved selection and Push log. |
 
-Two Streamer.bot compile gotchas the action already works around: SB's C# host
-references **neither `Newtonsoft.Json` nor `System.Uri`** — using either fails to compile
-(and the action then runs but broadcasts nothing). This action hand-writes its JSON and
-percent-encodes with a built-in helper, so it needs no added references.
+For a rehearsal, connect two sources, switch collections and reconnect.
+Confirm the unpinned source follows the final switch and the pinned one
+keeps its own selection. If a check fails, restore the saved files, mappings,
+actions, globals, queue and source settings together before the next show.

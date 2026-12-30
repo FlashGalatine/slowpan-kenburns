@@ -2,6 +2,12 @@
 
 Reviewed **30 December 2026** against [main at 26a9a0e](https://github.com/FlashGalatine/slowpan-kenburns/commit/26a9a0e0801a07714b5efeb09ac4dea79cd81270), package 1.0.13. The inventory, counts and measurements below describe the audit baseline.
 
+**Latest status.** Sprints 0–8 and 10 cover the 39 active items. See the
+[off-air results](ACCEPTANCE.md) for verification and limits. Neither NFC
+nor Galatine had a current SlowPan installation to upgrade. Choose a mode,
+media and OBS placement before rolling out to either one. The trials used
+separate copies and synthetic scenes.
+
 ## Implementation record
 
 - **Sprint 0** raises the `ws` floor and lock to 8.23.4 and documents dependency refresh, loopback and the shared blocking queue. Queue configuration and broadcast verification remain per-installation checks.
@@ -13,10 +19,12 @@ Reviewed **30 December 2026** against [main at 26a9a0e](https://github.com/Flash
 - **Sprint 6** requires a matching response before confirming a save or rescan. It keeps unsaved fields, sends only edits, preserves both zoom limits and allows a focused edit to be reverted with Esc. A local or mapped panel stays disconnected, and clipboard failures leave the URL selected.
 - **Sprint 7** requires an exact Streamer.bot instance name on every connection. Use `sbinstance` or `window.__SB_INSTANCE` in existing setups. Matching the ID alone is insufficient for clones. Tests use two names sharing an ID, check refusal and recovery, and wait for the decoded picture after queueing.
 - **Sprint 8** updates Push and the optional switch. Re-paste both snippets together. Two account-free portable 1.0.7 trials compiled and exercised the actions in a blocking queue. The mapped HTTP tests exposed double decoding of literal plus and percent characters. The updated action delivered the intended bytes for each look-alike name.
+- **Sprint 9** remains deferred. SLP-07 belongs to the shared authentication work across the plugin family. Keep existing authentication enabled. Use the Node option if the WebSocket server sends a challenge.
+- **Sprint 10** updates both setup guides, the protocol, notices and archive exclusions. A clean Node install and two portable Streamer.bot trials ran with six OBS Browser Sources. The same pages survived both directions of a profile handoff.
 
-## Audit priorities
+## Audit priorities at the baseline
 
-**Before standalone use**, update the bundled server’s WebSocket dependency and verify the server safeguards in Sprints 0–3. **Both modes need a playback fix.** With sequential images A, B and C, an unchanged update after B replayed A. The next image should be C, even when another OBS source connects.
+The immediate standalone priority was to update the bundled server’s WebSocket dependency and verify the safeguards in Sprints 0–3. Both modes also replayed A after an unchanged update following B. The regression test now requires C next, even when another OBS source connects.
 
 The [sprint table](#sprint-ownership) assigns fixes. Use the [off-air checklist](#off-air-checklist) for each intended installation.
 
@@ -31,9 +39,9 @@ The [sprint table](#sprint-ownership) assigns fixes. Use the [off-air checklist]
 | Historical source | An older NFC backup contains a 1920 × 1080 source pinned to `?collection=sf6`, hidden in both standby scenes in November. Neither current collection has that pin. | Treat any future placement as a new decision. Do not restore an old collection or replace the native slideshow. |
 | Standalone server | No listener on the default port 7090 and no local `config.json` in the main checkout. | A separate copy or a different port remains possible. Confirm the intended mode and media root per profile. |
 
-Both bots use the same local endpoint settings. A mock handoff showed that a reconnecting page could request and play the replacement profile’s pictures. Only NFC was running during the inventory. No real bot action, scene switch, source refresh or installation change was made.
+Both bots use the same local endpoint settings. A mock handoff showed that a reconnecting page could request and play the replacement profile’s pictures. Only NFC was running during the inventory. The later read-only identity check found that the saved instances share an ID but have distinct names. No action, scene switch, source refresh or installation change was made in the production profiles.
 
-## What the checks established
+## What the original audit established
 
 - **Dependency.** On Windows with Node 22.24.0 and npm 11.7.0, full and production-only npm audits each reported one [high-severity advisory](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) for the locked `ws` 8.21.0. A disposable trial of [8.23.0](https://github.com/websockets/ws/releases/tag/8.23.0) cleared both.
 - **Smoke tests.** The stock suite passed 11 checks and skipped both browser checks without `playwright-core`. Supplying 1.65.0 separately produced 13/13 on both dependency versions.
@@ -52,7 +60,7 @@ The November plan carried **33** findings from 42 audit records. SLP-33 belongs 
 | December additions | 1 | 2 | 4 | 0 | 7 |
 | Total | 2 | 6 | 25 | 7 | 40 |
 
-**39 items were active at review.** SLP-07 remains deferred. Counts include documentation and test work. The December ratings are proposed priorities for this plan.
+**39 items were active at review.** SLP-07 remains deferred. Counts include documentation and test work. The December ratings describe priorities at the time of the audit.
 
 | New ID | Severity | Finding |
 | --- | --- | --- |
@@ -128,5 +136,5 @@ Use one tagged release per implementation sprint, stacked PRs and maintainer mer
 
 1. **Before testing**, confirm outputs are idle, save the previous settings and record the intended profile, collection, media root and version. Use distinct test pictures and a temporary preview. Keep program output unchanged.
 2. **Option A** uses the bundled server, `control.html`, live config and folder watching. Verify initial `sync` and subsequent `kenburns:update` delivery. Test a pinned and an unpinned source, restart, rescan, failed save and media recovery.
-3. **Option B** maps `slowpan-overlay` to `overlay/` and `slowpan-media` to the chosen collections. Match `ROOT` and `MEDIA_BASE`, compile and save the actions, and verify the queue. Check the mapped page with `?transport=sb`, its script and actual image decoding, including WebP and AVIF. Verify the `General.Custom` subscription, Push broadcast of `kenburns:update`, collection switch, second source, reconnect and profile handoff.
+3. **Option B** maps `slowpan-overlay` to `overlay/` and `slowpan-media` to the chosen collections. Match `ROOT` and `MEDIA_BASE`, compile and save the actions, and verify the queue. Check the mapped page with `?transport=sb&sbinstance=Studio%20A` (replace the example with the exact encoded instance name), its script and actual image decoding, including WebP and AVIF. Verify the `General.Custom` subscription, Push broadcast of `kenburns:update`, collection switch, second source, reconnect and profile handoff.
 4. **In OBS**, review a full-canvas Browser Source at output size. Check cropping, fades, recovery and per-source pins. Remove trial sources and restore the original state. On failure, revert affected files, mappings, actions and settings together, then verify the previous output.

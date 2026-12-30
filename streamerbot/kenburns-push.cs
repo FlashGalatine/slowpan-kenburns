@@ -6,19 +6,18 @@
 //
 //   1. Create "Kenburns Push" in a dedicated blocking queue (SlowPan).
 //      Use this same queue for the optional "Kenburns Set Collection".
-//   2. Sub-action: Core -> C# -> Execute C# Code. Paste EVERYTHING below, click
-//      COMPILE (must succeed), then Save.
-//   3. Edit ROOT and MEDIA_BASE below for your machine / SB HTTP Server.
+//   2. Under Core -> C# -> Execute C# Code, paste this file and edit ROOT
+//      and MEDIA_BASE to match the HTTP mapping for this instance.
+//   3. Compile, check the result, then save the sub-action and action.
 //
 // It scans <ROOT>/<collection>/*, builds the { config, collections, manifests }
 // payload the overlay expects (image URLs served by SB's HTTP Server), wraps it as
 // { type:"kenburns:update", kenburns:{...} }, and broadcasts via
 // CPH.WebsocketBroadcastJson so every connected overlay updates.
 //
-// NOTE: uses ONLY types in Streamer.bot's default C# reference set — no Newtonsoft
-// (JSON is hand-written) and no System.Uri (its assembly isn't referenced by SB, so
-// Uri.EscapeDataString fails to compile; a built-in percent-encoder replaces it).
-// Any exception is logged AND broadcast as { type:"kenburns:error", message }.
+// The action writes JSON and encodes paths without extra assembly references.
+// Folder failures are logged locally. If the whole scan fails, only a generic
+// { type:"kenburns:error", message } goes out to the connected clients.
 
 using System;
 using System.IO;
