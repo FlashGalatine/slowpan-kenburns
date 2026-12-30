@@ -10,9 +10,16 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test": "npm run smoke && npm run verify && npm run verify:render",
+    "verify": "node --test scripts/server.test.mjs",
+    "verify:render": "node --test scripts/render.test.mjs",
+    "verify:cs": "node --test scripts/action.test.mjs"
   },
   "dependencies": {
     "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.0"
   }
 }

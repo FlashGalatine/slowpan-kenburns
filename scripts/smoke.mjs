@@ -1,121 +1,64 @@
-// SlowPan smoke test — starts the server on a test port, then verifies the HTTP
-// surface, the WebSocket sync payload, and (if playwright-core is installed) that a
-// real browser paints a loaded slideshow image. No Streamer.bot / OBS required.
-//
-//   npm run smoke
-//
-// Only `ws` is required (a runtime dependency). The render step is optional and
-// silently skips when playwright-core isn't present.
+// Required by default. A production-only install can explicitly request the
+// eleven non-browser checks with --allow-missing-browser when the driver is absent.
+import assert from 'node:assert/strict';
+import { browserLab, openPage, painted } from './browser.mjs';
+import { connect, fixture, startServer } from './test-lib.mjs';
 
-import { spawn } from 'node:child_process';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { WebSocket } from 'ws';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(__dirname, '..');
-const PORT = Number(process.env.SLOWPAN_PORT) || 7099;
-const BASE = `http://127.0.0.1:${PORT}`;
-
-let pass = 0, fail = 0;
-const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${n}${!ok && d ? ' — ' + d : ''}`); };
-
-function startServer() {
-  return new Promise((res, rej) => {
-    const child = spawn(process.execPath, ['src/server.js'], {
-      cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, SLOWPAN_PORT: String(PORT) },
-    });
-    let out = '';
-    const t = setTimeout(() => rej(new Error('server did not start in 8s\n' + out)), 8000);
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (d) => { out += d; if (out.includes('SlowPan ready')) { clearTimeout(t); res(child); } });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (d) => { out += d; });
-    child.on('exit', (c) => { if (c) rej(new Error('server exited ' + c + '\n' + out)); });
-  });
+let passed = 0, failed = 0, skipped = 0;
+const checks = [];
+const t = { after(fn) { checks.push(fn); } };
+function check(label, ok) {
+  if (ok) passed++;
+  else failed++;
+  console.log(ok ? 'PASS' : 'FAIL', label);
 }
 
-async function main() {
-  console.log('SlowPan smoke test\n');
-  let srv, renderOk = true;
-  try {
-    srv = await startServer();
-    console.log(`server up on :${PORT}\n`);
+try {
+  const dir = await fixture(t);
+  const svc = await startServer(t, dir, { port: Number(process.env.SLOWPAN_PORT ?? 0) });
+  console.log('Smoke server on test port', svc.port);
+  const request = path => fetch(svc.http + path, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+  const type = (res, mime) => res.status === 200 && res.headers.get('content-type')?.includes(mime);
+  const overlay = await request('/kenburns-slideshow.html');
+  check('overlay HTML', type(overlay, 'text/html'));
+  check('overlay receives state events', (await overlay.text()).includes('svc:message'));
+  check('Node transport script', type(await request('/panel-core.js'), 'javascript'));
+  check('control panel HTML', type(await request('/control.html'), 'text/html'));
+  check('sample JPEG', type(await request('/media/sample/01-slate.jpg'), 'image/jpeg'));
+  const redirect = await request('/');
+  check('root redirect', redirect.status === 302 && redirect.headers.get('location') === '/kenburns-slideshow.html');
 
-    console.log('[1] HTTP surface');
-    const html = await fetch(`${BASE}/kenburns-slideshow.html`);
-    const body = await html.text();
-    check('overlay HTML 200 + text/html', html.status === 200 && (html.headers.get('content-type') || '').includes('text/html'));
-    check('overlay wired to svc:message', body.includes('svc:message'));
-    const core = await fetch(`${BASE}/panel-core.js`);
-    check('panel-core.js 200 + javascript', core.status === 200 && (core.headers.get('content-type') || '').includes('javascript'));
-    const ctrl = await fetch(`${BASE}/control.html`);
-    check('control panel 200 + text/html', ctrl.status === 200 && (ctrl.headers.get('content-type') || '').includes('text/html'));
-    const img = await fetch(`${BASE}/media/sample/01-slate.jpg`); await img.arrayBuffer();
-    check('sample image 200 + image/*', img.status === 200 && (img.headers.get('content-type') || '').startsWith('image/'));
-    const root = await fetch(`${BASE}/`, { redirect: 'manual' });
-    check('/ redirects to the overlay', root.status === 302);
+  const client = await connect(t, svc.socket);
+  const msg = await client.next('sync');
+  const kb = msg.kenburns;
+  check('initial sync', msg.type === 'sync');
+  check('config and manifests', kb?.config && kb?.manifests);
+  check('sample image count', kb?.manifests?.sample?.length === 6);
+  check('same-origin sample URLs', kb?.manifests?.sample?.every(s => s.startsWith('/media/sample/')));
+  check('default collection', kb?.config?.collection === 'sample');
 
-    console.log('\n[2] WebSocket sync');
-    const payload = await new Promise((res, rej) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
-      const t = setTimeout(() => rej(new Error('no sync within 5s')), 5000);
-      ws.on('message', (m) => { clearTimeout(t); ws.close(); try { res(JSON.parse(m.toString())); } catch (e) { rej(e); } });
-      ws.on('error', rej);
-    });
-    check('sync message on connect', payload.type === 'sync');
-    check('has config + manifests', !!(payload.kenburns && payload.kenburns.config && payload.kenburns.manifests));
-    const imgs = (payload.kenburns && payload.kenburns.manifests && payload.kenburns.manifests.sample) || [];
-    check('sample manifest non-empty', imgs.length > 0, 'len=' + imgs.length);
-    check('same-origin /media/ URLs', (imgs[0] || '').startsWith('/media/sample/'), imgs[0]);
-    check('config.collection === "sample"', payload.kenburns && payload.kenburns.config && payload.kenburns.config.collection === 'sample');
-
-    console.log('\n[3] render (optional — needs playwright-core)');
-    try {
-      const { chromium } = await import('playwright-core');
-      let browser;
-      for (const channel of ['msedge', 'chrome']) { try { browser = await chromium.launch({ channel, headless: true }); break; } catch {} }
-      if (!browser) browser = await chromium.launch({ headless: true });
-      const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-      await page.goto(`${BASE}/kenburns-slideshow.html`, { waitUntil: 'load' });
-      renderOk = await page.waitForFunction(() => {
-        const v = document.querySelector('.kb-layer.visible');
-        if (!v) return false;
-        const i = v.querySelector('img');
-        return i && i.naturalWidth > 0 && parseFloat(getComputedStyle(v).opacity) > 0.95;
-      }, { timeout: 12000 }).then(() => true).catch(() => false);
-      const shot = resolve(ROOT, 'render-check.png');
-      await page.screenshot({ path: shot });
-      check('slideshow painted a loaded image', renderOk);
-      console.log('  screenshot →', shot);
-
-      // Control panel: connects and lists the sample collection.
-      const cp = await browser.newPage({ viewport: { width: 600, height: 940 } });
-      await cp.goto(`${BASE}/control.html`, { waitUntil: 'load' });
-      const cpOk = await cp.waitForFunction(() => {
-        const sel = document.getElementById('collection');
-        const dot = document.getElementById('dot');
-        return sel && sel.options.length > 0 && [...sel.options].some((o) => o.value === 'sample') && dot && dot.classList.contains('on');
-      }, { timeout: 10000 }).then(() => true).catch(() => false);
-      const cshot = resolve(ROOT, 'control-check.png');
-      await cp.screenshot({ path: cshot });
-      check('control panel connects + lists sample', cpOk);
-      console.log('  screenshot →', cshot);
-
-      await browser.close();
-    } catch (e) {
-      console.log('  skipped:', e.message.split('\n')[0]);
-    }
-  } catch (err) {
-    fail++;
-    console.log('\n  ERROR ' + err.message);
-  } finally {
-    if (srv) srv.kill();
+  const lab = await browserLab(t, [svc.port], { allowMissing: process.argv.includes('--allow-missing-browser') });
+  if (!lab) {
+    console.log('SKIP image and panel checks (playwright-core missing)');
+    skipped = 2;
+  } else {
+    console.log('Browser', lab.version);
+    const source = await openPage(lab, svc.http + '/kenburns-slideshow.html');
+    await painted(source);
+    check('source paints a decoded image', true);
+    const panel = await openPage(lab, svc.http + '/control.html');
+    await panel.waitForFunction(() => document.querySelector('#dot.on') &&
+      document.querySelector('#collection').value === 'sample');
+    check('panel connects and selects sample', true);
   }
-
-  console.log(`\n${fail === 0 ? 'ALL GREEN' : 'FAILURES'}: ${pass} passed, ${fail} failed`);
-  process.exit(fail === 0 ? 0 : 1);
+  assert.equal(svc.child.exitCode, null, 'server exited during checks');
+} catch (err) {
+  failed++;
+  console.error(err);
+} finally {
+  for (const close of checks.reverse()) {
+    try { await close(); } catch (err) { failed++; console.error(err); }
+  }
 }
-
-main();
+console.log(`${passed} passed, ${failed} failed, ${skipped} skipped`);
+if (failed || passed + skipped !== 13) process.exitCode = 1;
