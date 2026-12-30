@@ -8,6 +8,7 @@ Reviewed **30 December 2026** against [main at 26a9a0e](https://github.com/Flash
 - **Sprint 1** adds isolated server, browser, mock transport and Windows C# checks. The initial suite covers 13 smoke checks, three server tests, three browser tests and three C# tests. The browser checks include the mapped overlay and a guard against unintended connections.
 - **Sprint 2** limits HTTP and WebSocket callers and playback edits, caps messages at 64 KiB and streams supported images with cache revalidation. The server reports bind conflicts at the selected address. LAN access still requires a trusted network.
 - **Sprint 3** requires Node 20+, serializes saves and scans and replies to each control request. It skips unchanged broadcasts and broken links, versions images by content and recovers after a media root change. Windows directory junctions and watcher failure handling have automated checks.
+- **Sprint 4** keeps playlist position across equivalent updates, starts Hold at full opacity and waits for a hidden layer before switching its image. The default interval is now 9.5 seconds. In Edge the frame coverage check samples 21 positions for each of eight crop and zoom combinations, including 1920 × 1080.
 
 ## Audit priorities
 

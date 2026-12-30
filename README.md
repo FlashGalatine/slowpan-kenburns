@@ -122,10 +122,16 @@ interval when a file watcher fails. Link only folders meant to be served.
 | `allowedHosts` | `[]` | When LAN access is enabled, list exact server names or IP addresses without schemes, ports or wildcards. For example, `["studio.local"]`. |
 | `mediaDir` | `./collections` | Folder holding collection sub-folders |
 | `collection` | `sample` | Default collection to play |
-| `durationMs` | `8000` | Time each image is on screen (excl. crossfade) |
+| `durationMs` | `8000` | Hold time at full opacity |
 | `transitionMs` | `1500` | Crossfade duration |
 | `zoomMin` / `zoomMax` | `1.0` / `1.25` | Ken Burns zoom range |
 | `order` | `random` | `random` or `sequential` |
+
+**Timing change.** The default interval between slide starts increased from
+8 seconds to 9.5 seconds. Each image fades in for 1.5 seconds, holds for 8
+seconds and fades out for 1.5 seconds while the next image appears. Motion
+continues through both fades. To keep 8 seconds between starts with a
+1.5-second fade, set Hold to 6.5 seconds.
 
 **Per-source override:** add `?collection=<name>` to a Browser Source URL so two scenes
 can show different image sets at once.
