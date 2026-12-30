@@ -8,6 +8,19 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.35] — 2026-12-30
+
+### Setup and off-air acceptance
+
+- Separate Node controls and watching from Streamer.bot globals and Push.
+  Document instance selection, upgrade steps, message limits and recovery.
+- Record clean-folder trials with Streamer.bot 1.0.7 and six full-size
+  Browser Sources in portable OBS 33.0.3. Production profiles were unchanged.
+- Keep personal media and local backups out of Git. Retire screenshots
+  showing obsolete settings and clarify runtime and test dependencies.
+- Streamer.bot authentication remains deferred. Use the bundled server
+  if the WebSocket server sends an authentication challenge.
+
 ## [1.0.33] — 2026-12-30
 
 ### Streamer.bot actions
