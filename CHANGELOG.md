@@ -8,6 +8,17 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.29] — 2026-12-30
+
+### Control panel
+
+- Confirm Apply and Rescan only after matching server replies. Report timeouts
+  and offline state. Keep edits until the corresponding save succeeds.
+- Send just the changed settings, with both zoom limits together. Press Esc to
+  undo the focused change. Other fields update from connected panels.
+- Leave URLs selectable on clipboard errors and prevent previews or sockets
+  from a local, mapped or unrelated copy of the panel.
+
 ## [1.0.27] — 2026-12-30
 
 ### Image recovery
