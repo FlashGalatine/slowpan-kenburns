@@ -40,8 +40,13 @@ Both carry the same `kenburns` payload; `sync` is sent once on connect (state re
   - Bundled server URLs are same-origin paths (`/media/<coll>/<file>?v=<revision>`).
     Keep the revision when loading images. It changes when their contents change.
   - Streamer.bot: absolute URLs to SB's HTTP server (`http://127.0.0.1:7474/slowpan-media/<coll>/<file>`, per the action's `MEDIA_BASE`).
-- The overlay picks its collection from `?collection=<name>` (per source) if that
-  collection exists in `manifests`, else `config.collection`.
+- The overlay uses the first nonempty list from an exact `?collection=<name>`
+  pin, the configured collection, `sample` or the first playable name in sort
+  order. The console warns about missing or empty selections.
+- Use HTTP(S) image URLs from the page origin. For a separate local Streamer.bot
+  mapping, set `window.__SB_MEDIA_BASE` to its loopback HTTP(S) origin before
+  loading the scripts. A local file defaults to `http://127.0.0.1:7474`.
+  The overlay rejects credentials in URLs and ignores malformed snapshots.
 - The panel uses `collections` to list folders. Repeating a snapshot leaves
   the current playlist in place. Only an effective collection, order or image
   list change restarts it. Timing and zoom changes apply on the next slide.
@@ -75,9 +80,10 @@ previous state in place. Only the sender receives the result, even for a no-op.
 Legacy requests without an `id` receive `null`. A change in playback settings
 or manifests also sends `kenburns:update` to all connected clients.
 
-A `kenburns:error` message (`{ "type": "kenburns:error", "message": "..." }`) may be
-broadcast by the Streamer.bot action if its C# throws; the overlay ignores it, but it's
-useful when debugging.
+A `kenburns:error` event directs the operator to the action log. The overlay
+never displays the supplied message. It keeps a usable image visible during
+errors. After a full pass without a decoded image it retries after 2, 4, 8,
+16 and then 30 seconds per pass until an image loads.
 
 ## Diagnostics
 
