@@ -33,6 +33,10 @@ git clone https://github.com/FlashGalatine/slowpan-kenburns.git
 or click **<> Code → Download ZIP** on the repo page and extract it. Both
 options below run from that folder.
 
+> Before going on air, review the [known issues and off-air checks](docs/REMEDIATION-PLAN.md).
+> Keep the bundled server on loopback. If you switch Streamer.bot profiles, verify
+> which instance serves the source and its images before showing it in OBS.
+
 ## Option A — bundled server (no Streamer.bot needed)
 
 Requires [Node.js](https://nodejs.org/) 18+.
