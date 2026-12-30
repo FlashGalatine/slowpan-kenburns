@@ -111,6 +111,8 @@ Editing `config.json` while the server runs updates overlays live.
 |---|---|---|
 | `port` | `7090` | HTTP + WebSocket port |
 | `host` | `127.0.0.1` | Keep this on loopback. The bundled server has no login. Anyone who can reach it may change playback or read served media. |
+| `allowLan` | `false` | A non-loopback `host` or `SLOWPAN_HOST` requires explicit `true` and a list of accepted names. Trust every client on that network. |
+| `allowedHosts` | `[]` | When LAN access is enabled, list exact server names or IP addresses without schemes, ports or wildcards. For example, `["studio.local"]`. |
 | `mediaDir` | `./collections` | Folder holding collection sub-folders |
 | `collection` | `sample` | Default collection to play |
 | `durationMs` | `8000` | Time each image is on screen (excl. crossfade) |

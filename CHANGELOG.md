@@ -8,6 +8,17 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.21] — 2026-12-30
+
+### Standalone server
+
+- Keep loopback as the default. LAN listeners require `allowLan` and exact
+  `allowedHosts`. Browser origins must match. There is no login.
+- Limit incoming messages to 64 KiB and changes to six playback fields.
+  Reject malformed requests without interrupting other clients.
+- Stream supported images with cache validators and report the address and
+  effective settings on a port conflict.
+
 ## [1.0.19] — 2026-12-30
 
 ### Verification
