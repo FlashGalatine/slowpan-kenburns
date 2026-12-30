@@ -8,8 +8,8 @@ import { cleanup, listen, LOOPBACK, ROOT, samples } from './test-lib.mjs';
 export async function mockBot(t, dir) {
   const requests = [];
   const profiles = {
-    A: { name: 'Test A', instanceId: 'fixture-a', files: samples.slice(0, 3) },
-    B: { name: 'Test B', instanceId: 'fixture-b', files: samples.slice(3) },
+    A: { name: 'Test A', instanceId: 'fixture-clone', files: samples.slice(0, 3) },
+    B: { name: 'Test B', instanceId: 'fixture-clone', files: samples.slice(3) },
   };
   const state = { profile: 'A', subscribe: 'ok', action: 'ok', queue: 'SlowPan', delay: 0 };
   const server = createServer(async (req, res) => {
@@ -30,7 +30,7 @@ export async function mockBot(t, dir) {
   const port = await listen(server);
   const http = `http://${LOOPBACK}:${port}`;
   const endpoint = `ws://${LOOPBACK}:${port}/`;
-  const overlay = http + '/slowpan-overlay/kenburns-slideshow.html';
+  const overlay = http + '/slowpan-overlay/kenburns-slideshow.html?sbinstance=Test%20A';
   const timers = new Set();
   const send = (peer, message) => {
     if (peer.readyState === 1) peer.send(JSON.stringify(message));
@@ -52,7 +52,7 @@ export async function mockBot(t, dir) {
   }
   wss.on('connection', peer => {
     const profile = profiles[state.profile];
-    send(peer, { request: 'Hello', info: { name: 'Streamer.bot', version: '1.0.7', instanceId: profile.instanceId } });
+    send(peer, { request: 'Hello', info: { name: profile.name, version: '1.0.7', instanceId: profile.instanceId } });
     peer.on('message', raw => {
       const msg = JSON.parse(raw);
       const { id, request } = msg;
@@ -65,7 +65,7 @@ export async function mockBot(t, dir) {
         if (state.action === 'error' || msg.action?.name !== 'Kenburns Push') {
           return send(peer, { id, status: 'error', error: 'Action not found' });
         }
-        send(peer, { id, status: 'ok', queueName: state.queue });
+        send(peer, { id, status: 'ok', args: { queueName: state.queue } });
         if (state.action === 'receipt-only') return;
         const snapshot = payload();
         const timer = setTimeout(() => {

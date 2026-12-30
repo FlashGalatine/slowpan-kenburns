@@ -112,14 +112,17 @@ test('long fades and defaults have a full hold, continuous motion and zero-opaci
     if (offset) await state(page, { ...fast, durationMs: hold, transitionMs: fade }, sampleUrls.slice(1));
     const initial = (await starts(page, offset + 1))[offset];
     assert.equal(initial.duration, hold + 2 * fade);
-    await page.waitForFunction(start => performance.now() >= start, initial.time + fade + 100, { timeout: 10000 });
+    await page.waitForFunction(i => window.slideStarts[i].full, offset, { timeout: 10000 });
+    const full = await page.evaluate(i => window.slideStarts[i].full, offset);
+    assert.equal(full.opacity, 1);
+    assert.ok(full.time - initial.time >= fade - 25);
     const snapshot = () => page.evaluate(() => {
       const layer = document.querySelector('.kb-layer.visible');
       const motion = layer.querySelector('img').getAnimations()[0];
       return { opacity: Number(getComputedStyle(layer).opacity), moving: motion.playState === 'running' };
     });
     assert.deepEqual(await snapshot(), { opacity: 1, moving: true });
-    await page.waitForFunction(end => performance.now() >= end, initial.time + hold + fade - 200, { timeout: 11000 });
+    await page.waitForFunction(end => performance.now() >= end, full.time + hold - 200, { timeout: 11000 });
     assert.deepEqual(await snapshot(), { opacity: 1, moving: true });
     const slides = (await starts(page, offset + 3, 16000)).slice(offset, offset + 3);
     for (const [i, slide] of slides.entries()) {
@@ -127,6 +130,8 @@ test('long fades and defaults have a full hold, continuous motion and zero-opaci
       assert.equal(slide.duration, hold + 2 * fade);
       if (i) {
         const gap = slide.time - slides[i - 1].time;
+        assert.equal(slides[i - 1].full.opacity, 1);
+        assert.ok(slide.time - slides[i - 1].full.time >= hold - 25, 'shortened full-opacity hold');
         assert.ok(gap >= hold + fade - 25 && gap < hold + fade + 900, 'unexpected cadence ' + gap);
       }
     }

@@ -90,7 +90,9 @@ If you already run Streamer.bot, you don't need the bundled server at all. Strea
 hosts the overlay + images and a small C# action supplies the image list. Full steps in
 **[docs/STREAMERBOT.md](docs/STREAMERBOT.md)** — in short:
 
-1. Enable SB's **WebSocket Server** (`:8080`) and **HTTP Server** (`:7474`).
+1. Check the instance name and its loopback **WebSocket Server** (`:8080`)
+   and **HTTP Server** (`:7474`). If the socket requires authentication,
+   keep it protected and use the bundled server instead.
 2. Map two HTTP paths: `slowpan-media` → your `collections` folder, `slowpan-overlay` →
    the `overlay` folder. (Namespaced so SlowPan coexists with sibling Streamer.bot
    components on the same HTTP server; any prefix works if you keep `MEDIA_BASE` and
@@ -100,7 +102,11 @@ hosts the overlay + images and a small C# action supplies the image list. Full s
    `MEDIA_BASE`, then compile and save. Use the same queue for collection switches
    so a simultaneous sync cannot overwrite the switch with an older selection.
    Verify the resulting picture. A successful `DoAction` reply confirms queueing only.
-4. Browser Source URL: `http://127.0.0.1:7474/slowpan-overlay/kenburns-slideshow.html?transport=sb`.
+4. **Update existing source URLs too.** Replace `Studio%20A` with the exact,
+   URL-encoded instance name in
+   `http://127.0.0.1:7474/slowpan-overlay/kenburns-slideshow.html?transport=sb&sbinstance=Studio%20A`.
+   An unpinned source does not request an action. Use a different instance
+   name for every profile that can listen on the same port.
 
 ---
 

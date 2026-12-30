@@ -1,118 +1,162 @@
-// SlowPan Streamer.bot transport — used when the overlay is hosted by Streamer.bot
-// (load the overlay with ?transport=sb). Raw browser WebSocket, no @streamerbot/client
-// and no CDN dependency, so it works offline inside OBS's CEF.
-//
-// It subscribes to General.Custom events and re-emits every broadcast whose
-// `data.type` is set as the same window `svc:message` CustomEvent the overlay
-// consumes — so the render logic is identical to the bundled-server transport.
-//
-// Streamer.bot has no state-on-connect replay, so after the Subscribe is
-// acknowledged we fire a DoAction naming the push action, which re-scans and
-// re-broadcasts current state. See docs/STREAMERBOT.md.
-//
-// Config knobs (set before this script loads, or via URL query):
-//   window.__SB_WS_URL      — Streamer.bot WebSocket Server URL (default :8080)
-//   window.__SB_SYNC_ACTION — SB action name to DoAction on connect (default 'Kenburns Push')
-//   window.__SB_DEBUG / ?sbdebug=1 — log the connection + message flow to the console.
-
+// Raw Streamer.bot WebSocket client. Each connection owns its own timers,
+// request IDs and subscription. A name check prevents local profile mix-ups.
+// It does not authenticate the client or replace access control.
 (function () {
   'use strict';
 
-  const WS_URL = window.__SB_WS_URL || 'ws://127.0.0.1:8080/';
-  const SYNC_ACTION = (typeof window.__SB_SYNC_ACTION === 'string')
-    ? window.__SB_SYNC_ACTION
-    : 'Kenburns Push';
-  const DEBUG = /[?&]sbdebug=1/.test(location.search) || !!window.__SB_DEBUG;
-  const RECONNECT_BASE_MS = 2000;
-  const RECONNECT_MAX_MS = 15000;
-  const SYNC_FALLBACK_MS = 400;
-
-  let ws = null;
-  let reconnectDelay = RECONNECT_BASE_MS;
-  let msgId = 0;
-
-  function log(...args) { if (DEBUG) console.log('[panel-client-sb]', ...args); }
-
-  function setOffline(isOffline) {
-    const root = document.querySelector('#stage, .panel');
-    if (root) root.classList.toggle('offline', isOffline);
+  const params = new URLSearchParams(location.search);
+  const debug = params.get('sbdebug') === '1' || window.__SB_DEBUG;
+  const log = (...args) => { if (debug) console.log('[SlowPan]', ...args); };
+  const emit = (type, detail) => window.dispatchEvent(new CustomEvent(type, { detail }));
+  function problem(message, kind = 'problem') {
+    console.warn('[SlowPan]', message);
+    emit('slowpan:status', { kind, message });
   }
+
+  function options() {
+    for (const key of ['sbport', 'sbinstance', 'sbaction']) {
+      if (params.getAll(key).length > 1) throw new Error('Duplicate Streamer.bot setting. Check the source URL.');
+    }
+    const instance = window.__SB_INSTANCE ?? params.get('sbinstance');
+    if (typeof instance !== 'string' || !instance.trim() ||
+        (params.has('sbinstance') && params.get('sbinstance') !== instance)) {
+      throw new Error('Set sbinstance to the exact Streamer.bot instance name.');
+    }
+    // Query strings may confirm the intended action, never select an unrelated one.
+    const action = window.__SB_SYNC_ACTION ?? 'Kenburns Push';
+    if (typeof action !== 'string' || (action && !action.trim()) ||
+        (params.has('sbaction') && params.get('sbaction') !== action)) {
+      throw new Error('Check the configured Push action and sbaction.');
+    }
+    const port = params.get('sbport') ?? '8080';
+    if (!/^\d+$/.test(port) || +port < 1 || +port > 65535) {
+      throw new Error('Use a numeric sbport between 1 and 65535.');
+    }
+    let url;
+    try { url = new URL(window.__SB_WS_URL ?? ('ws://127.0.0.1:' + Number(port) + '/')); }
+    catch { throw new Error('Invalid Streamer.bot WebSocket URL.'); }
+    if (!['ws:', 'wss:'].includes(url.protocol) ||
+        !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
+        url.port === '0' || url.username || url.password || url.hash ||
+        (params.has('sbport') && Number(url.port || (url.protocol === 'ws:' ? 80 : 443)) !== +port)) {
+      throw new Error('Check the local Streamer.bot endpoint and port.');
+    }
+    return { endpoint: url.href, instance, action };
+  }
+
+  let current, config;
+  let delay = 2000;
+  let seq = 0;
 
   function connect() {
-    log('connecting to', WS_URL);
-    ws = new WebSocket(WS_URL);
-
-    let subId = null;
-    let syncFired = false;
-    let syncTimer = null;
-
-    function fireSync() {
-      if (syncFired) return;
-      syncFired = true;
-      if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
-      if (!SYNC_ACTION) return;
-      log('requesting state via DoAction', JSON.stringify(SYNC_ACTION));
-      ws.send(JSON.stringify({
-        request: 'DoAction',
-        id: String(++msgId),
-        action: { name: SYNC_ACTION },
-        args: { reason: 'overlay-connect' },
-      }));
+    const socket = new WebSocket(config.endpoint);
+    current = socket;
+    let phase = 'hello';
+    let timer, requestId, snapshot, early;
+    function active() { return socket === current && socket.readyState === WebSocket.OPEN; }
+    function fail(message, kind) {
+      clearTimeout(timer);
+      phase = 'failed';
+      snapshot = early = null;
+      problem(message, kind);
     }
-
-    ws.onopen = () => {
-      reconnectDelay = RECONNECT_BASE_MS;
-      setOffline(false);
-
-      // The event-SOURCE key is LOWERCASE ('general') in the Subscribe request,
-      // even though delivered events carry a capitalized source ('General'). Per
-      // https://docs.streamer.bot/api/websocket/requests
-      subId = String(++msgId);
-      ws.send(JSON.stringify({ request: 'Subscribe', id: subId, events: { general: ['Custom'] } }));
-      log('sent Subscribe (id', subId + '); waiting for ack before sync');
-      syncTimer = setTimeout(fireSync, SYNC_FALLBACK_MS);
-    };
-
-    ws.onmessage = (evt) => {
+    function expect(step, ms, error) {
+      phase = step;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (socket !== current || phase !== step) return;
+        if (step === 'update' || step === 'decode') {
+          // Remain subscribed. An operator can push again after fixing the mapping.
+          problem(error);
+        } else fail(error);
+      }, ms);
+    }
+    function request(name, extra) {
+      requestId = String(++seq);
+      socket.send(JSON.stringify({ request: name, id: requestId, ...extra }));
+    }
+    function expectUpdate() {
+      expect('update', 8000, 'No slideshow update. Check the Push action and blocking queue.');
+    }
+    function deliver(data) {
+      if (data.type === 'kenburns:error') {
+        clearTimeout(timer);
+        snapshot = null;
+      } else {
+        if (!data.kenburns || typeof data.kenburns !== 'object') return;
+        if (phase !== 'ready') {
+          snapshot = data.kenburns;
+          expect('decode', 10000, 'No image decoded. Check the media mapping.');
+        }
+      }
+      emit('svc:message', data);
+    }
+    function rendered(event) {
+      if (!active() || phase !== 'decode' || !snapshot || snapshot !== event.detail) return;
+      clearTimeout(timer);
+      phase = 'ready';
+      snapshot = null;
+      delay = 2000;
+      log('Sync complete. An image decoded for the current update.');
+    }
+    window.addEventListener('slowpan:rendered', rendered);
+    expect('hello', 5000, 'No Streamer.bot Hello. Check the server and port.');
+    socket.onmessage = event => {
+      if (!active() || phase === 'failed') return;
       let m;
-      try { m = JSON.parse(evt.data); } catch { return; }
-
-      if (m && m.id && m.id === subId && !m.event) {
-        log('Subscribe ack:', m.status || '(no status field)');
-        fireSync();
+      try { m = JSON.parse(event.data); } catch { return; }
+      if (!m || typeof m !== 'object') return;
+      if (m.request === 'Hello') {
+        if (m.info?.name !== config.instance) return fail('Wrong Streamer.bot instance. Check the active profile.', 'mismatch');
+        if (m.authentication) return fail('Authentication requires another transport. Use the bundled server.', 'mismatch');
+        if (phase !== 'hello') return;
+        log('Instance matched. Subscribing to General.Custom.');
+        expect('subscribe', 4000, 'Subscription timed out. Check Streamer.bot.');
+        request('Subscribe', { events: { general: ['Custom'] } });
         return;
       }
-
-      if (m && m.event && m.event.source === 'General' && m.event.type === 'Custom') {
-        let d = m.data;
-        if (typeof d === 'string') { try { d = JSON.parse(d); } catch { /* leave as string */ } }
-        if (!d || typeof d !== 'object' || !d.type) { log('General.Custom with no data.type — ignored'); return; }
-        log('General.Custom →', d.type);
-        window.dispatchEvent(new CustomEvent('svc:message', { detail: d }));
+      if (requestId && m.id === requestId && !m.event) {
+        if (phase === 'subscribe') {
+          if (m.status !== 'ok') return fail('Subscription refused. Check Streamer.bot permissions.');
+          if (!config.action) { expectUpdate(); return; }
+          expect('action', 5000, 'No action reply. Check Kenburns Push.');
+          request('DoAction', { action: { name: config.action }, args: { reason: 'overlay-connect' } });
+        } else if (phase === 'action') {
+          if (m.status !== 'ok') return fail('Push action rejected. Check its name and that it is enabled.');
+          const queue = m.args?.queueName ?? m.queueName;
+          if (debug && queue === 'Default') console.warn('[SlowPan] Default queue. Use a dedicated blocking queue.');
+          log('Push queued. Waiting for an update and image.');
+          expectUpdate();
+          if (early) { deliver(early); early = null; }
+        }
         return;
       }
-
-      log('other message:', (m && (m.request || m.status || (m.event && (m.event.source + '.' + m.event.type)))) || '?');
+      if (phase === 'hello' || phase === 'subscribe' || m.event?.source !== 'General' || m.event.type !== 'Custom') return;
+      let data = m.data;
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch { return; }
+      }
+      if (!['kenburns:update', 'kenburns:error'].includes(data?.type)) return;
+      if (phase === 'action') early = data;
+      else deliver(data);
     };
-
-    ws.onclose = () => {
-      setOffline(true);
-      log('connection closed; reconnecting');
-      setTimeout(() => {
-        reconnectDelay = Math.min(reconnectDelay * 1.5, RECONNECT_MAX_MS);
-        connect();
-      }, reconnectDelay);
-    };
-
-    ws.onerror = () => {
-      log('WebSocket error — is SB\'s WebSocket Server enabled on', WS_URL, 'with authentication OFF?');
+    socket.onerror = () => log('Stream socket unavailable.');
+    socket.onclose = () => {
+      clearTimeout(timer);
+      window.removeEventListener('slowpan:rendered', rendered);
+      if (current !== socket) return;
+      current = null;
+      problem('Streamer.bot offline. Reconnecting…', 'pause');
+      setTimeout(connect, Math.round(delay * (.75 + .5 * Math.random())));
+      delay = Math.min(delay * 1.5, 15000);
     };
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => setOffline(true));
-  } else {
-    setOffline(true);
+  function start() {
+    try { config = options(); }
+    catch (err) { problem(err.message, 'mismatch'); return; }
+    connect();
   }
-  connect();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
 })();

@@ -10,10 +10,10 @@ Both live under Streamer.bot → **Servers/Clients**. (Screenshots are from Stre
 
 ### WebSocket Server
 
-Enable it and set **Address** `127.0.0.1`, **Port** `8080`, and **Authentication** to
-*Disabled* (for local use). Turn **Auto Start** on so it comes up with Streamer.bot.
-
-![Streamer.bot WebSocket Server settings — Auto Start On, Address 127.0.0.1, Port 8080, Authentication Disabled](1WebSocket.png)
+Use **Address** `127.0.0.1` and a dedicated local port (normally `8080`).
+The raw client does not implement authentication. If the server advertises an
+authentication challenge, keep its protection in place and use the bundled
+Node server. Never put a password in a Browser Source URL.
 
 ### HTTP Server
 
@@ -64,8 +64,25 @@ Optional persisted global variables override the defaults:
 ## 3. Add the Browser Source
 
 ```
-http://127.0.0.1:7474/slowpan-overlay/kenburns-slideshow.html?transport=sb
+http://127.0.0.1:7474/slowpan-overlay/kenburns-slideshow.html?transport=sb&sbinstance=Studio%20A
 ```
+
+**Required on upgrade.** Give each installation a unique instance name. Replace
+`Studio%20A` with that exact name, URL-encoded. SlowPan compares it with
+`Hello.info.name` before subscribing or requesting a push. Cloned installations
+can share an ID. An image collection pin cannot distinguish them. If two bot
+names are indistinguishable, keep their HTTP and WebSocket endpoints separate
+or leave the shared setup disabled. This check provides no authentication.
+
+- `sbport` accepts decimal digits from 1 to 65535 and uses loopback. The
+  HTTP port in the page URL is separate. For a custom path set
+  `window.__SB_WS_URL` to a local WS(S) URL before the transport loads.
+- `window.__SB_INSTANCE` can pin the name in the local overlay file instead.
+  A conflicting URL setting stops the connection.
+- `Kenburns Push` is the default action. To rename it, set
+  `window.__SB_SYNC_ACTION` before the transport loads. An empty string
+  enables listening only. An optional `sbaction` query must match the configured
+  name. A URL cannot select a different action.
 
 Verify that the selected instance serves the page and an image. The success
 reply to `DoAction` confirms that the request was queued. Check for the
@@ -90,13 +107,17 @@ public class CPHInline {
 
 ## Troubleshooting
 
-Load the overlay in a browser with `?transport=sb&sbdebug=1` and watch the console.
+Append `&sbdebug=1` to the configured URL and watch the browser console.
 
 | Last log line | Cause | Fix |
 |---|---|---|
-| `WebSocket error …` | WS Server off / wrong port / **auth on** | Enable it at `:8080`, auth off |
-| `requesting state via DoAction` then nothing | The `Kenburns Push` C# didn't broadcast: name mismatch or a **compile error** | Confirm the action name and that the C# compiled |
-| `General.Custom → kenburns:update` but still black | Images 404 | Check the `slowpan-media` Path→Folder map matches `MEDIA_BASE` |
+| Offline or missing Hello | Server unavailable | Check the loopback address and `sbport` |
+| Wrong instance | Another profile owns the port | Check the exact name before switching profiles |
+| Subscription refused or timed out | No Custom event subscription | Confirm server permissions and reconnect |
+| Action rejected or no action reply | Push missing or unavailable | Verify the enabled name, compile and save |
+| Default queue | Overlapping actions may mix arguments | Use the dedicated blocking queue |
+| Push queued but no update | No matching broadcast | Review the Push action log and queue |
+| No decoded image | Missing or unreadable media | Match the HTTP mapping to `ROOT` and `MEDIA_BASE` |
 
 Two Streamer.bot compile gotchas the action already works around: SB's C# host
 references **neither `Newtonsoft.Json` nor `System.Uri`** — using either fails to compile

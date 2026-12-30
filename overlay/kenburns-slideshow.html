@@ -135,6 +135,9 @@
     let faded = Promise.resolve();
     let lastPlayed = null;
     let playbackKey;
+    let renderedKey;
+    let snapshot;
+    let paused = false;
 
     // ── Helpers ───────────────────────────────────────────────────────────
     function rand(min, max) { return min + Math.random() * (max - min); }
@@ -305,6 +308,8 @@
       faded = Promise.all(animations).catch(() => {});
       activeLayer = nextLayer;
       lastPlayed = url;
+      renderedKey = playbackKey;
+      confirm();
       if (++playIndex >= playlist.length) buildPlaylist();
 
       // Hold starts at full opacity, including on the very first slide.
@@ -336,6 +341,39 @@
       hint.classList.remove('show');
     }
 
+    function confirm() {
+      if (snapshot && renderedKey === playbackKey && layers[activeLayer].classList.contains('visible')) {
+        window.dispatchEvent(new CustomEvent('slowpan:rendered', { detail: snapshot }));
+        snapshot = null;
+      }
+    }
+
+    // While an endpoint changes hands, stop timers and new image requests.
+    // A verified reconnect may resume the sequence. A mismatch must forget it.
+    window.addEventListener('slowpan:status', ({ detail: { kind, message } }) => {
+      if (kind === 'pause' || kind === 'mismatch') {
+        paused = true;
+        ++runToken;
+        clearTimeout(advanceTimer);
+        snapshot = null;
+        for (const layer of layers) {
+          const image = layer.querySelector('img');
+          if (kind === 'mismatch') {
+            layer.getAnimations().forEach(animation => animation.cancel());
+            image.getAnimations().forEach(animation => animation.cancel());
+            layer.classList.remove('visible');
+            image.removeAttribute('src');
+          } else if (!image.complete) image.removeAttribute('src');
+        }
+        if (kind === 'mismatch') {
+          playlist = [];
+          manifests = Object.create(null);
+          renderedKey = playbackKey = lastPlayed = null;
+        }
+      }
+      showHint(message);
+    });
+
     function applyKenburns(kb) {
       const next = object(kb) && settings(kb.config === undefined ? {} : kb.config);
       const lists = next && readLists(kb.manifests);
@@ -348,7 +386,14 @@
       manifests = lists;
       selected = chooseCollection(cfg.collection, lists);
       const key = JSON.stringify([selected, cfg.order, currentImages()]);
-      if (key === playbackKey && playlist.length) return;
+      const resume = paused;
+      paused = false;
+      snapshot = kb;
+      if (key === playbackKey && playlist.length) {
+        confirm();
+        if (resume) showNext(++runToken);
+        return;
+      }
       playbackKey = key;
       restart();
     }

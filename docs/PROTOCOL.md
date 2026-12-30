@@ -62,6 +62,18 @@ Any transport that dispatches the above as `svc:message` works. Two ship:
 | Bundled server | `overlay/panel-core.js` | connects to `ws(s)://<same-origin>`; server sends `sync` on connect, `kenburns:update` on change |
 | Streamer.bot | `overlay/panel-client-sb.js` | subscribes to `General.Custom`; a C# action broadcasts the payload via `CPH.WebsocketBroadcastJson` |
 
+The Streamer.bot client checks the exact instance name from the
+[Hello message](https://docs.streamer.bot/api/websocket/guide/authentication)
+before it sends [Subscribe and DoAction](https://docs.streamer.bot/api/websocket/requests).
+It waits for a positive subscription reply before requesting Push, then a
+positive action reply, a `General.Custom` update and a decoded image. An early
+update waits for the action receipt. See [source settings](STREAMERBOT.md#3-add-the-browser-source).
+
+Both clients retry closed sockets with ±25% jitter on a delay that starts at 2 s
+and increases to a base of 15 s. Old sockets cannot dispatch data or trigger a
+new request. Streamer.bot image requests pause on disconnection. A mismatched
+instance clears the picture and playlist.
+
 ## Control messages (bundled server only)
 
 Use the same host and port as the page. Browsers must send a matching HTTP
