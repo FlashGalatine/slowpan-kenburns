@@ -1,113 +1,35 @@
-// SlowPan standalone server — one process, one port.
-//
-// Serves the overlay + its transport client + the image collections over HTTP,
-// and runs a WebSocket endpoint on the SAME port that replays current state
-// (config + image manifests) to every overlay on connect and rebroadcasts on any
-// change. This is the self-contained equivalent of the StreamService relay +
-// ControlPanel static server, collapsed into one shareable tool.
-//
-//   npm start        # then add the printed URL as an OBS Browser Source
-//
-// No StreamService, no ControlPanel. The only dependency is `ws` (MIT).
-
-import { createHttp, isImage } from './http.js';
-import { accepts, bracket, listenSettings, record, validPatch } from './policy.js';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
-import { watch, readFileSync } from 'node:fs';
+// SlowPan standalone server. HTTP, playback state and controls share one port.
+import { watch } from 'node:fs';
 import { resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { WebSocketServer } from 'ws';
+import { createHttp } from './http.js';
+import { accepts, bracket, listenSettings, record, validPatch } from './policy.js';
+import { directoryKey, scanner, selectCollection } from './collections.js';
+import { defaults, playback, readConfig, saveConfig } from './settings.js';
+import { monitor } from './watch.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(__dirname, '..');
-const OVERLAY_DIR = resolve(ROOT, 'overlay');
-const CONFIG_PATH = resolve(ROOT, process.env.SLOWPAN_CONFIG || 'config.json');
-const CONFIG_EXAMPLE = resolve(ROOT, 'config.example.json');
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const CONFIG = resolve(ROOT, process.env.SLOWPAN_CONFIG || 'config.json');
+function log(msg) { console.log(`[${new Date().toISOString()}] [slowpan] ${msg}`); }
 
-const DEFAULTS = {
-  port: 7090,
-  host: '127.0.0.1',
-  mediaDir: './collections',
-  collection: 'sample',
-  durationMs: 8000,
-  transitionMs: 1500,
-  zoomMin: 1.0,
-  zoomMax: 1.25,
-  order: 'random',
-};
-
-// ── Config ───────────────────────────────────────────────────────────────────
-function clamp(v, lo, hi, dflt) {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return dflt;
-  return Math.min(hi, Math.max(lo, n));
-}
-
-function sanitize(raw) {
-  if (!record(raw)) return { ...DEFAULTS };
-  const c = { ...DEFAULTS, ...raw };
-  for (const key of ['collection', 'mediaDir']) {
-    c[key] = typeof raw[key] === 'string' && raw[key].trim() ? raw[key].trim() : DEFAULTS[key];
+async function load() {
+  try { return await readConfig(CONFIG); }
+  catch (err) {
+    log('Cannot read configuration. Repair the file before saving. ' + err.message);
+    return null;
   }
-  c.durationMs = clamp(raw.durationMs, 2000, 30000, DEFAULTS.durationMs);
-  c.transitionMs = clamp(raw.transitionMs, 200, 5000, DEFAULTS.transitionMs);
-  c.zoomMin = clamp(raw.zoomMin, 1.0, 2.0, DEFAULTS.zoomMin);
-  c.zoomMax = clamp(raw.zoomMax, c.zoomMin, 2.5, DEFAULTS.zoomMax);
-  c.order = raw.order === 'sequential' ? 'sequential' : 'random';
-  return c;
 }
 
-function loadConfigSync() {
-  for (const p of [CONFIG_PATH, CONFIG_EXAMPLE]) {
-    try { return sanitize(JSON.parse(readFileSync(p, 'utf-8'))); } catch { /* try next */ }
-  }
-  return { ...DEFAULTS };
-}
-
-let config = loadConfigSync();
+let config = (await load())?.raw ?? {};
 let settings;
 try { settings = listenSettings(config, process.env); }
 catch (err) { log(err.message); process.exit(1); }
 if (settings.warning) log(settings.warning);
-// The overlay's config subset (what the render logic reads).
-function overlayConfig() {
-  const { collection, durationMs, transitionMs, zoomMin, zoomMax, order } = config;
-  return { collection, durationMs, transitionMs, zoomMin, zoomMax, order };
-}
 
-// ── Collection scan ──────────────────────────────────────────────────────────
-function mediaRoot() { return resolve(ROOT, config.mediaDir); }
-
-async function scanCollections() {
-  const collections = [];
-  const manifests = {};
-  try {
-    const dirents = await readdir(mediaRoot(), { withFileTypes: true });
-    for (const d of dirents) {
-      if (!d.isDirectory()) continue;
-      let files = [];
-      try {
-        files = (await readdir(resolve(mediaRoot(), d.name))).filter(isImage).sort();
-      } catch { /* unreadable — treat as empty */ }
-      collections.push(d.name);
-      // Same-origin, host-independent URLs — no hardcoded localhost.
-      manifests[d.name] = files.map(
-        (f) => `/media/${encodeURIComponent(d.name)}/${encodeURIComponent(f)}`,
-      );
-    }
-  } catch (err) {
-    if (err.code !== 'ENOENT') log(`scan error: ${err.message}`);
-  }
-  collections.sort();
-  return { collections, manifests };
-}
-
-async function buildPayload(type) {
-  const scan = await scanCollections();
-  return { type, kenburns: { config: overlayConfig(), ...scan } };
-}
-
-const httpServer = createHttp(settings, OVERLAY_DIR, mediaRoot);
+const mediaRoot = () => resolve(ROOT, config.mediaDir ?? defaults.mediaDir);
+const httpServer = createHttp(settings, resolve(ROOT, 'overlay'), mediaRoot);
 const wss = new WebSocketServer({
   server: httpServer,
   maxPayload: 64 * 1024,
@@ -116,49 +38,97 @@ const wss = new WebSocketServer({
   },
 });
 
+function send(ws, data) {
+  if (ws.readyState === 1) ws.send(data, err => { if (err) log('Send failed. ' + err.message); });
+}
+
+// All writes, reloads and scans use one queue. A slow scan must never overwrite
+// the result of a later edit. New clients can read the last complete snapshot.
+let pending = Promise.resolve();
+function enqueue(work) {
+  pending = pending.then(work).catch(err => log('Update failed. ' + err.message));
+}
+let state;
+let rootKey;
+const scan = scanner(log);
+const media = monitor({
+  log, refresh: () => enqueue(refresh),
+  watchPath: changed => watch(mediaRoot(), { recursive: true }, changed),
+});
+const file = monitor({
+  log,
+  refresh: () => enqueue(async () => {
+    const disk = await load();
+    if (disk && !isDeepStrictEqual(config, disk.raw)) {
+      config = disk.raw;
+      await refresh();
+    }
+  }),
+  watchPath: changed => watch(dirname(CONFIG), (_, name) => {
+    if (!name || name === basename(CONFIG)) changed();
+  }),
+});
+
+async function refresh() {
+  const root = mediaRoot();
+  rootKey = await directoryKey(root);
+  media.arm(rootKey);
+  const result = await scan(root);
+  const { collections, manifests, available, linked } = result;
+  media.arm(rootKey, linked);
+  const effective = playback(config);
+  const wanted = effective.collection;
+  effective.collection = selectCollection(wanted, result);
+  const next = { config: effective, collections, manifests };
+  if (!isDeepStrictEqual(next, state)) {
+    if (wanted !== effective.collection) {
+      const reason = effective.collection ? 'using ' + effective.collection : 'no playable collection';
+      log(`Collection "${wanted}" missing or empty, ${reason}.`);
+    }
+    state = next;
+    const msg = JSON.stringify({ type: 'kenburns:update', kenburns: state });
+    for (const ws of wss.clients) send(ws, msg);
+  }
+  return available;
+}
+
+async function apply(patch) {
+  if (!validPatch(patch)) return 'Invalid playback settings.';
+  // Re-read before each edit, even inside the file watcher debounce window.
+  const disk = await load();
+  if (!disk) return 'Repair the configuration file before applying changes.';
+  const raw = { ...disk.raw };
+  const effective = playback({ ...raw, ...patch });
+  for (const key of Object.keys(patch)) raw[key] = effective[key];
+  if (!isDeepStrictEqual(raw, disk.raw)) await saveConfig(CONFIG, raw, disk.bytes);
+  config = raw;
+  await refresh();
+  return '';
+}
+
 wss.on('connection', ws => {
-  ws.on('error', err => log(`client error: ${err.message}`));
-  buildPayload('sync').then(msg => {
-    if (ws.readyState === 1) ws.send(JSON.stringify(msg));
-  }).catch(err => log(`sync failed: ${err.message}`));
-  ws.on('message', async (raw, binary) => {
+  ws.on('error', err => log('Client error. ' + err.message));
+  send(ws, JSON.stringify({ type: 'sync', kenburns: state }));
+  ws.on('message', (raw, binary) => {
     if (binary) return;
     let m;
     try { m = JSON.parse(raw.toString()); } catch { return; }
-    if (!record(m)) return;
-    try {
-      if (m.type === 'setConfig' && validPatch(m.config)) {
-        const next = sanitize({ ...config, ...m.config });
-        await writeFile(CONFIG_PATH, JSON.stringify(next, null, 2));
-        config = next;
-        await broadcastUpdate();
-      } else if (m.type === 'rescan') {
-        await broadcastUpdate();
+    if (!record(m) || (m.type !== 'setConfig' && m.type !== 'rescan')) return;
+    const id = m.id ?? null;
+    if (id !== null && !Number.isSafeInteger(id) && !(typeof id === 'string' && id.length <= 128)) return;
+    enqueue(async () => {
+      let reason = '';
+      try {
+        if (m.type === 'setConfig') reason = await apply(m.config);
+        else if (!await refresh()) reason = 'Media folder unavailable.';
+      } catch (err) {
+        log('Request failed. ' + err.message);
+        reason = m.type === 'setConfig' ? 'Could not save configuration. Check the file and retry.' : 'Rescan failed.';
       }
-    } catch (err) { log(`request failed: ${err.message}`); }
+      send(ws, JSON.stringify({ type: m.type + ':result', id, ok: !reason, reason }));
+    });
   });
 });
-
-async function broadcastUpdate() {
-  const msg = JSON.stringify(await buildPayload('kenburns:update'));
-  for (const ws of wss.clients) { if (ws.readyState === 1) { try { ws.send(msg); } catch {} } }
-}
-
-// Live reload: reload config.json + rescan media on change (debounced, best-effort).
-let reloadTimer = null;
-function scheduleReload(why) {
-  clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(async () => {
-    config = loadConfigSync();
-    await broadcastUpdate();
-    log(`reloaded (${why})`);
-  }, 250);
-}
-try { watch(dirname(CONFIG_PATH), (_e, f) => { if (f === basename(CONFIG_PATH)) scheduleReload('config.json'); }); } catch {}
-try { watch(mediaRoot(), { recursive: true }, () => scheduleReload('media')); } catch { /* recursive watch may be unsupported */ }
-
-// ── Start ──────────────────────────────────────────────────────────────────────
-function log(msg) { console.log(`[${new Date().toISOString()}] [slowpan] ${msg}`); }
 
 const { host, port, source } = settings;
 const address = bracket(host) + ':' + port;
@@ -170,10 +140,17 @@ function listenError(err) {
 wss.on('error', listenError);
 httpServer.on('error', listenError);
 
+file.arm(dirname(CONFIG));
+pending = refresh();
+await pending;
+setInterval(() => enqueue(async () => {
+  if (await directoryKey(mediaRoot()) !== rootKey) await refresh();
+}), 5000);
+
 httpServer.listen(port, host, () => {
   const base = 'http://' + address;
   log('SlowPan ready');
   log(`Control panel:           ${base}/control.html`);
   log(`OBS Browser Source URL:  ${base}/kenburns-slideshow.html`);
-  log(`media dir: ${mediaRoot()}  (default collection: "${config.collection}")`);
+  log(`media dir: ${mediaRoot()}  (default collection: "${state.config.collection}")`);
 });

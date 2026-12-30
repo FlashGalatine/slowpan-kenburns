@@ -6,13 +6,13 @@
   "author": "Ashe \"Flash\" Galatine <AsheJunius@gmail.com>",
   "type": "module",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "scripts": {
     "start": "node src/server.js",
     "smoke": "node scripts/smoke.mjs",
     "test": "npm run smoke && npm run verify && npm run verify:render",
-    "verify": "node --test scripts/server.test.mjs scripts/policy.test.mjs",
+    "verify": "node --test scripts/server.test.mjs scripts/policy.test.mjs scripts/state.test.mjs",
     "verify:render": "node --test scripts/render.test.mjs",
     "verify:cs": "node --test scripts/action.test.mjs"
   },

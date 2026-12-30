@@ -12,7 +12,7 @@ test('an explicit config and media directory isolate the server and its live rel
   const client = await connect(t, svc.socket);
   const { kenburns } = await client.next('sync');
   assert.equal(kenburns.config.durationMs, 4300);
-  assert.ok(kenburns.manifests.sample.includes('/media/sample/fixture-only.jpg'));
+  assert.ok(kenburns.manifests.sample.some(url => url.split('?')[0] === '/media/sample/fixture-only.jpg'));
   const config = JSON.parse(await readFile(dir.config, 'utf8'));
   await writeFile(dir.config, JSON.stringify({ ...config, durationMs: 6700 }));
   await eventually(() => client.messages.some(m => m.kenburns?.config.durationMs === 6700));

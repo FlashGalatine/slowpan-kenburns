@@ -7,6 +7,7 @@ Reviewed **30 December 2026** against [main at 26a9a0e](https://github.com/Flash
 - **Sprint 0** raises the `ws` floor and lock to 8.23.4 and documents dependency refresh, loopback and the shared blocking queue. Queue configuration and broadcast verification remain per-installation checks.
 - **Sprint 1** adds isolated server, browser, mock transport and Windows C# checks. The initial suite covers 13 smoke checks, three server tests, three browser tests and three C# tests. The browser checks include the mapped overlay and a guard against unintended connections.
 - **Sprint 2** limits HTTP and WebSocket callers and playback edits, caps messages at 64 KiB and streams supported images with cache revalidation. The server reports bind conflicts at the selected address. LAN access still requires a trusted network.
+- **Sprint 3** requires Node 20+, serializes saves and scans and replies to each control request. It skips unchanged broadcasts and broken links, versions images by content and recovers after a media root change. Windows directory junctions and watcher failure handling have automated checks.
 
 ## Audit priorities
 
