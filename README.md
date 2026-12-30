@@ -1,170 +1,191 @@
 # SlowPan
 
-A theme-agnostic **Ken Burns slideshow** background for OBS, Streamlabs Desktop,
-XSplit — any streaming app with a browser source. Point it at a folder of images and it
-plays them full-screen with a slow, randomized documentary-style zoom-and-pan plus
-crossfades — the effect OBS's built-in Image Slide Show source doesn't do.
+SlowPan turns folders of images into a full-screen Ken Burns slideshow for
+an OBS Browser Source. Each image pans and zooms through both crossfades.
+Try it with the six included [CC0 backdrops](collections/sample/README.md).
 
-![SlowPan playing a full-screen slideshow with the slow Ken Burns zoom-and-pan and crossfades between images](docs/demo.gif)
+![SlowPan demo showing motion and crossfades between abstract backdrops](docs/demo.gif)
 
-- **Bring your own images.** Drop image folders in; nothing is baked in.
-- **Two ways to run it** — a tiny bundled server, or inside [Streamer.bot](https://streamer.bot/).
-  The overlay is identical; only the data feed differs.
-- **Browser support.** The oldest browser tested with this revision is headless
-  Microsoft Edge 159.0.4402.78 on Windows. Check your own streaming app in
-  preview before going live. A browser engine version alone does not verify playback.
-- **No accounts, no upstream APIs, no telemetry.** Local only.
-- MIT licensed. Ships with a handful of CC0 sample backdrops so it works on first run.
+## Choose a setup
 
-> The name is a working title — rename it freely; it appears only in `package.json`,
-> this README, and the browser-source URL path.
+| If you want to… | Use | Change pictures with |
+| --- | --- | --- |
+| Preview images, adjust settings in a browser and watch a folder for changes | [A · Bundled server](#option-a--bundled-server) | Control panel or `config.json` |
+| Run an existing Streamer.bot setup without Node | [B · Streamer.bot](#option-b--streamerbot) | Persisted globals, a switch action and Push |
 
----
+Download and extract the source ZIP for the version you want, or run
 
-## First: get the code
-
-Either
-
-```
+```sh
 git clone https://github.com/FlashGalatine/slowpan-kenburns.git
+cd slowpan-kenburns
 ```
 
-or click **<> Code → Download ZIP** on the repo page and extract it. Both
-options below run from that folder.
+Choose one setup per source. In OBS, add a **Browser Source**, turn off
+**Local file**, paste the URL for that setup and set the width and height
+to your canvas size, for example 1920 × 1080. Check it in preview first.
 
-> Before going on air, review the [known issues and off-air checks](docs/REMEDIATION-PLAN.md).
-> Keep the bundled server on loopback. If you switch Streamer.bot profiles, verify
-> which instance serves the source and its images before showing it in OBS.
+> **Upgrading?** Back up your images, settings, source URLs and any pasted
+> actions. For A, refresh dependencies before restarting. For B, update
+> the instance name in every URL and re-paste the actions. In both modes
+> the default interval between slide starts is now **9.5 seconds**.
 
-## Option A — bundled server (no Streamer.bot needed)
+## Option A — bundled server
 
-Requires [Node.js](https://nodejs.org/) 20 or later.
+Install [Node.js](https://nodejs.org/) **20 or later**. In the project folder run
 
-```
+```sh
 npm ci --omit=dev
 npm start
 ```
 
-Then add a **Browser Source** (OBS/Streamlabs; XSplit: *Webpage*) pointing at the URL it prints (default
-`http://127.0.0.1:7090/kenburns-slideshow.html`), sized to your canvas (e.g.
-1920×1080). That's it — you'll see the bundled `sample` collection panning.
+Keep the server running. Use its printed addresses. At the defaults, open
+[the panel](http://127.0.0.1:7090/control.html) in your browser and use
+`http://127.0.0.1:7090/kenburns-slideshow.html` in OBS. You should see the
+`sample` collection. The panel preview is a separate player, so two sources
+may be on different slides.
 
-**Tune it live** at the control panel URL printed by the bundled server
-(normally `http://127.0.0.1:7090/control.html`). Apply sends your edited fields
-only. The zoom limits travel together. Other controls reflect live edits from
-other panels. Press Esc to undo the focused change. Wait for confirmation
-before assuming a save or rescan worked. If confirmation times out, check the
-settings before retrying. If Copy fails, copy the selected text manually.
-The panel and live preview require the bundled server.
+**Launchers.** On Windows, double-click [start.bat](start.bat). On macOS
+or Linux, run `bash start.sh`. Both run `npm install` only if `node_modules`
+is absent and copy the example to `config.json` if that file is missing.
+The direct `npm start` command can start with built-in defaults.
 
-![The SlowPan control panel — live output preview, collection picker with image counts, Random/Sequential toggle, hold / crossfade / zoom sliders, and copyable OBS Browser Source URLs](docs/control-panel.png)
+**Upgrades.** Stop the server, update the project files including
+`package-lock.json` and keep your local configuration and media. Run
+`npm ci --omit=dev` before starting the server or launcher again.
+An existing `node_modules` folder can otherwise leave an old dependency in use.
 
-**Windows:** double-click [`start.bat`](start.bat) instead (it installs deps and
-copies the config on first run). macOS/Linux: [`start.sh`](start.sh).
+### Change the picture
 
-**Upgrading an existing copy** requires a dependency refresh. Stop the server,
-keep your `config.json` and images, and update the project files including
-`package-lock.json`. Run `npm ci --omit=dev` in that folder before restarting.
-Both launchers skip installation if `node_modules` already exists. Use `npm ci`
-instead when developing or running the full tests.
+Choose a collection and playback settings in the panel. **Apply** sends the
+fields you changed, with both zoom limits together. Other controls follow
+updates from other panels. Press **Esc** to undo the focused edit. **Rescan
+folders** checks media immediately. Wait for confirmation of either operation.
+A timeout after two seconds leaves the result uncertain. Check the settings
+before retrying. If Copy fails, copy the selected URL manually.
 
-### Add your own images
+![Bundled panel with a sample preview, collection picker, playback controls and source URLs on a test port](docs/control-panel.png)
 
-Create a sub-folder under `collections/` and drop images in:
+### Configuration (bundled server)
 
-```
-collections/
-  sample/        <- bundled CC0 backdrops
-  my-photos/     <- your folder (jpg / png / webp / gif / avif)
-```
+To edit settings by hand, copy [config.example.json](config.example.json) to
+`config.json` if needed. The server watches playback and media changes.
+Restart after changing listener settings or environment variables.
 
-Set `"collection": "my-photos"` in `config.json` (see below), or point one source at
-it with `?collection=my-photos` on the URL. The server watches the folder — new images
-appear live, no restart.
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `mediaDir` | `./collections` | Folder containing one subfolder per collection |
+| `collection` | `sample` | Default folder name, matched exactly |
+| `order` | `random` | Shuffled passes or `sequential` filename order |
+| `durationMs` | `8000` | Hold at full opacity, 2000–30000 ms |
+| `transitionMs` | `1500` | Crossfade, 200–5000 ms |
+| `zoomMin` / `zoomMax` | `1` / `1.25` | Minimum 1–2, maximum from the minimum to 2.5 |
+| `host` / `port` | `127.0.0.1` / `7090` | One address for HTTP and WebSocket. Use port 1–65535. |
+| `allowLan` / `allowedHosts` | `false` / `[]` | Explicit opt-in and exact server names or IPs for a trusted LAN |
 
----
+`SLOWPAN_CONFIG` selects another settings file. Relative paths for that
+file and `mediaDir` resolve from the project folder. `SLOWPAN_HOST` and
+`SLOWPAN_PORT` override the file's listener values. Keep your custom
+settings file outside version control.
+
+**Access.** Keep the server on loopback. It has no login. Anyone who can
+reach it and supply accepted headers can read the media and edit playback.
+The server checks HTTP `Host` and any supplied `Origin` to reject unexpected
+addresses and cross-origin browser requests. Native clients can omit Origin.
+A non-loopback bind, including an environment override, requires
+`"allowLan": true` and a nonempty list such as `"allowedHosts": ["studio.local"]`.
+Use the exact name clients put in the URL, without a scheme, port or wildcard.
+Limit network access separately. See the [client rules](docs/PROTOCOL.md#bundled-server).
 
 ## Option B — Streamer.bot
 
-If you already run Streamer.bot, you don't need the bundled server at all. Streamer.bot
-hosts the overlay + images and a small C# action supplies the image list. Full steps in
-**[docs/STREAMERBOT.md](docs/STREAMERBOT.md)** — in short:
+Use the [Streamer.bot setup guide](docs/STREAMERBOT.md) for the full steps.
+The panel, live `config.json` and file watchers belong to Option A only.
 
-1. Check the instance name and its loopback **WebSocket Server** (`:8080`)
-   and **HTTP Server** (`:7474`). If the socket requires authentication,
-   keep it protected and use the bundled server instead.
-2. Map two HTTP paths: `slowpan-media` → your `collections` folder, `slowpan-overlay` →
-   the `overlay` folder. (Namespaced so SlowPan coexists with sibling Streamer.bot
-   components on the same HTTP server; any prefix works if you keep `MEDIA_BASE` and
-   the source URL consistent.)
-3. Create a **blocking** action queue named `SlowPan`. Create `Kenburns Push` in
-   that queue, paste [the C#](streamerbot/kenburns-push.cs), edit `ROOT` and
-   `MEDIA_BASE`, then compile and save. Use the same queue for collection switches
-   so a simultaneous sync cannot overwrite the switch with an older selection.
-   Verify the resulting picture. A successful `DoAction` reply confirms queueing only.
-4. **Update existing source URLs too.** Replace `Studio%20A` with the exact,
-   URL-encoded instance name in
-   `http://127.0.0.1:7474/slowpan-overlay/kenburns-slideshow.html?transport=sb&sbinstance=Studio%20A`.
-   An unpinned source does not request an action. Use a different instance
-   name for every profile that can listen on the same port.
+1. Confirm a unique instance name and the loopback WebSocket and HTTP
+   servers. If the socket requires authentication, keep that protection
+   and use Option A. This transport cannot answer a challenge.
+2. Map `slowpan-media` to the collections folder and `slowpan-overlay`
+   to the `overlay` folder.
+3. Create a **blocking** queue named `SlowPan`. Create `Kenburns Push` in
+   that queue, paste [the C#](streamerbot/kenburns-push.cs), edit `ROOT`
+   and `MEDIA_BASE`, compile and save. Keep the optional
+   [Kenburns Set Collection](docs/STREAMERBOT.md#switching-collections-live)
+   action in the same queue so a simultaneous scan cannot undo a switch.
+4. Use the URL below. Replace `Studio%20A` with the exact URL-encoded
+   instance name, including on existing sources. For a different WebSocket
+   port, append it to the URL, for example `&sbport=9090`.
 
----
+```text
+http://127.0.0.1:7474/slowpan-overlay/kenburns-slideshow.html?transport=sb&sbinstance=Studio%20A
+```
 
-## Configuration
+Set `kenburns.collection` or another persisted `kenburns.*` global and run
+**Kenburns Push** after changing settings or files. Push rescans and broadcasts
+to the connected sources. A queued action still needs an update and a decoded
+picture. Use different instance names for bots that share a port.
 
-Copy `config.example.json` to `config.json` (the launchers do this for you) and edit.
-Editing `config.json` while the server runs updates playback and the media
-directory live. Restart after changing listener settings. If the file becomes
-invalid, repair it before applying changes. SlowPan keeps the last valid
-settings in memory and leaves the damaged file intact.
+## Images and timing
 
-SlowPan checks for a missing or replaced media root every five seconds.
-It polls linked collection folders every ten seconds and uses the same
-interval when a file watcher fails. Link only folders meant to be served.
+Put each set in its own folder, for example `collections/my-photos/01.jpg`.
+Use regular JPG, JPEG, PNG, GIF, WebP or AVIF files directly inside that
+folder. Support also depends on the browser decoder. Zero-pad filenames
+for sequential playback. Nested folders and individual linked files are
+skipped. A collection folder can be a directory link or Windows junction.
+Link only targets you intend to serve.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `port` | `7090` | HTTP + WebSocket port |
-| `host` | `127.0.0.1` | Keep this on loopback. The bundled server has no login. Anyone who can reach it may change playback or read served media. |
-| `allowLan` | `false` | A non-loopback `host` or `SLOWPAN_HOST` requires explicit `true` and a list of accepted names. Trust every client on that network. |
-| `allowedHosts` | `[]` | When LAN access is enabled, list exact server names or IP addresses without schemes, ports or wildcards. For example, `["studio.local"]`. |
-| `mediaDir` | `./collections` | Folder holding collection sub-folders |
-| `collection` | `sample` | Default collection to play |
-| `durationMs` | `8000` | Hold time at full opacity |
-| `transitionMs` | `1500` | Crossfade duration |
-| `zoomMin` / `zoomMax` | `1.0` / `1.25` | Ken Burns zoom range |
-| `order` | `random` | `random` or `sequential` |
+- **A** watches the media tree and checks for a missing or replaced root
+  every five seconds. Linked collections and failed file watchers use
+  ten-second polling. Rescan to check sooner.
+- **B** rescans on Push. Verify the HTTP mapping can read each linked
+  target. When replacing an image, a new filename avoids stale browser caches.
+- **Pin one source** by appending `?collection=my-photos` in A or
+  `&collection=my-photos` in B. Match the exact folder name and URL-encode
+  it. Missing or empty pins use the default. If the default has no entries,
+  SlowPan tries `sample`, then the first nonempty folder in sorted order.
+  A collection pin and an instance name serve different purposes.
 
-**Timing change.** The default interval between slide starts increased from
-8 seconds to 9.5 seconds. Each image fades in for 1.5 seconds, holds for 8
-seconds and fades out for 1.5 seconds while the next image appears. Motion
-continues through both fades. To keep 8 seconds between starts with a
-1.5-second fade, set Hold to 6.5 seconds.
+**Hold** starts when the incoming slide reaches full opacity. With 8 s Hold
+and 1.5 s Crossfade, slides start 9.5 s apart and each moves for 11 s.
+For the old 8 s cadence with the same fade, set Hold to 6.5 s.
 
-**Per-source override:** add `?collection=<name>` to a Browser Source URL so two scenes
-can show different image sets at once.
+## Troubleshooting
 
----
+| Symptom | What to check |
+| --- | --- |
+| Address in use or connection refused | Check the startup log, host and port overrides, then use the printed URL. |
+| HTTP 403 or refused WebSocket | Open the panel from the server itself. Check the exact address, port and allowed host. |
+| Apply fails after a file edit | Repair the JSON and field types. During a bad edit the server keeps the last good settings. It leaves the damaged file intact. |
+| No playable collection | Check the folder structure, name and extensions. Rescan in A or run Push in B. |
+| Images unavailable | Open one actual image URL. Check access, mapping and browser decoding. The player retries and keeps a usable picture during failures. |
+| Action, queue or instance warning | See [Streamer.bot troubleshooting](docs/STREAMERBOT.md#troubleshooting). Verify the active bot before displaying the source. |
 
-## Images & licensing
+## Testing
 
-The code is MIT (see [LICENSE](LICENSE)). The only runtime dependency is `ws` (MIT);
-see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+For development, run `npm ci` with dev dependencies, then `npm test`.
+This runs 13 smoke checks, 22 server tests and 31 browser tests. The browser
+suite uses isolated loopback endpoints and a mock Streamer.bot. It needs
+an installed Chromium browser. On Windows the harness looks for Edge then
+Chrome. Set `SLOWPAN_BROWSER` to `msedge`, `chrome` or a full executable path
+to select one. The test dependency supplies the driver only.
 
-The bundled `collections/sample/` backdrops were generated procedurally for this
-project and are **CC0 / public domain** — use or delete them freely. SlowPan ships with
-**no** third-party photos or game art: any images you add are yours, stay local (they're
-git-ignored), and are never redistributed by this repo. Please only point it at images
-you have the right to use.
+On 64-bit Windows with the .NET Framework 4.x compiler, also run
+`npm run verify:cs` for nine checks of the pasted action and switch against
+a stand-in for Streamer.bot. Run `npm audit` and `npm audit --omit=dev` to
+check both dependency sets.
 
-## How it works
+The oldest renderer checked here was Chromium 150.0.7871.287 in portable
+OBS 33.0.3. The automated browser suite ran in Edge 159 on Windows.
+See [off-air results](docs/ACCEPTANCE.md) for the separate Streamer.bot
+1.0.7 trials, [protocol](docs/PROTOCOL.md) for client details and the
+[remediation plan](docs/REMEDIATION-PLAN.md) for the installation checklist.
 
-`docs/PROTOCOL.md` documents the wire format. In brief: the overlay
-(`overlay/kenburns-slideshow.html`) is a pure renderer that reacts to a `svc:message`
-event carrying `{ config, collections, manifests }`. A transport client feeds it —
-`overlay/panel-core.js` (bundled server, same-origin WebSocket) or
-`overlay/panel-client-sb.js` (Streamer.bot). Swapping transports is the only difference
-between the two run modes.
+## Images and licensing
+
+The code is [MIT licensed](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).
+Use images you have permission to display. Git ignores new personal files
+under `collections/`. Replacing a tracked sample changes a tracked file,
+so keep personal media in a separate collection. Review the files before
+sharing any folder or archive.
 
 ## Author & support
 

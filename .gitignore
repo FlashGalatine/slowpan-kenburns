@@ -1,12 +1,33 @@
 node_modules/
 
-# Real config is per-machine; only config.example.json is tracked.
+# Machine settings and temporary copies from saves and local editors.
 config.json
+.env
+.env.*
+*.tmp
+*.bak
+*.bak.*
+*.old
+*.orig
+*.rej
+*.swp
+*~
 
-# Ship ONLY the bundled sample collection. Any image folders a user drops in
-# stay local — never commit someone else's (or a game's) copyrighted art.
+# Keep all personal media out of Git, even inside the sample folder.
 /collections/*
 !/collections/sample/
+/collections/sample/*
+!/collections/sample/README.md
+!/collections/sample/01-slate.jpg
+!/collections/sample/02-violet.jpg
+!/collections/sample/03-aurora.jpg
+!/collections/sample/04-current.jpg
+!/collections/sample/05-sunset.jpg
+!/collections/sample/06-deepsea.jpg
+
+Thumbs.db
+desktop.ini
+.DS_Store
 
 *.log
 render-check.png
