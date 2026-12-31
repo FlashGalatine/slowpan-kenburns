@@ -348,27 +348,25 @@
       }
     }
 
-    // While an endpoint changes hands, stop timers and new image requests.
-    // A verified reconnect may resume the sequence. A mismatch must forget it.
+    // Clear both sides of a fade as soon as the endpoint loses its identity.
+    // Keep the cursor for a verified reconnect, never the previous pixels.
     window.addEventListener('slowpan:status', ({ detail: { kind, message } }) => {
       if (kind === 'pause' || kind === 'mismatch') {
         paused = true;
         ++runToken;
         clearTimeout(advanceTimer);
-        snapshot = null;
+        snapshot = renderedKey = null;
         for (const layer of layers) {
           const image = layer.querySelector('img');
-          if (kind === 'mismatch') {
-            layer.getAnimations().forEach(animation => animation.cancel());
-            image.getAnimations().forEach(animation => animation.cancel());
-            layer.classList.remove('visible');
-            image.removeAttribute('src');
-          } else if (!image.complete) image.removeAttribute('src');
+          layer.getAnimations().forEach(animation => animation.cancel());
+          image.getAnimations().forEach(animation => animation.cancel());
+          layer.classList.remove('visible');
+          image.removeAttribute('src');
         }
         if (kind === 'mismatch') {
           playlist = [];
           manifests = Object.create(null);
-          renderedKey = playbackKey = lastPlayed = null;
+          playbackKey = lastPlayed = null;
         }
       }
       showHint(message);

@@ -8,6 +8,15 @@ Nothing was tagged between the initial release and 1.0.13, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [Unreleased]
+
+### Fixed
+
+- Clear both sides of a crossfade when Streamer.bot disconnects. A visible
+  source no longer holds the old picture while another instance starts.
+- Retry a missing Streamer.bot Hello without refreshing OBS. The client
+  checks the instance name on every attempt before requesting a slideshow.
+
 ## [1.0.35] — 2026-12-30
 
 ### Setup and off-air acceptance

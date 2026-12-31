@@ -130,8 +130,10 @@ Node commands or receive a Node `sync`. The client follows this sequence.
 
 1. Verify the exact instance name in
    [Hello](https://docs.streamer.bot/api/websocket/guide/authentication)
-   within 5 s. A mismatch or authentication challenge clears images and
-   blocks requests. Instance selection does not authenticate a client.
+   within 5 s of starting the connection. If no Hello arrives, the client
+   retires the socket and retries with backoff. A mismatch or authentication
+   challenge clears images and blocks requests on that connection.
+   Instance selection does not authenticate a client.
 2. [Subscribe](https://docs.streamer.bot/api/websocket/requests) to
    `General.Custom` and wait up to 4 s for a successful reply.
 3. Request `Kenburns Push` with `DoAction` and wait up to 5 s for its
@@ -145,8 +147,8 @@ Node commands or receive a Node `sync`. The client follows this sequence.
    decoded picture. A queued action alone never completes the check. After
    an update or decode timeout the subscription stays open for recovery.
 
-A connection or subscription failure requires fixing the cause and
-reconnecting. Use `&sbdebug=1` for console diagnostics. A failed Push can send
+For a refused or timed-out subscription, fix the cause and reconnect.
+Use `&sbdebug=1` for console diagnostics. A failed Push can send
 
 ```json
 {"type":"kenburns:error","message":"Check the media folder and action log."}
@@ -158,9 +160,11 @@ error string. A failed folder is skipped when the rest of the scan succeeds.
 ## Recovery
 
 Both transports retry closed sockets with ±25% jitter. The initial base delay
-is 2 s and grows to 15 s. Old sockets cannot dispatch state. Streamer.bot
-pauses new image requests while disconnected and rechecks the instance
-before resuming. A wrong instance clears the previous playlist and picture.
+is 2 s and grows to 15 s. Old sockets cannot dispatch state. On a Streamer.bot
+disconnect, the player cancels both layers' motion and fades, clears their
+images and ignores pending decodes. A matching instance can resume the same
+playlist at its next slide after a fresh update. A wrong instance discards
+the playlist. Only a fresh decode can confirm a reconnect.
 
 Malformed settings leave the previous state intact. Invalid image URLs are
 filtered. The player skips undecodable images and keeps the last usable
