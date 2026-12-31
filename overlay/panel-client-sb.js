@@ -65,7 +65,12 @@
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (socket !== current || phase !== step) return;
-        if (step === 'update' || step === 'decode') {
+        if (step === 'hello') {
+          // A starting server can accept a socket without sending Hello.
+          // Retire it before closing so a late close cannot retry twice.
+          reconnect(error);
+          socket.close();
+        } else if (step === 'update' || step === 'decode') {
           // Remain subscribed. An operator can push again after fixing the mapping.
           problem(error);
         } else fail(error);
@@ -100,7 +105,7 @@
       log('Sync complete. An image decoded for the current update.');
     }
     window.addEventListener('slowpan:rendered', rendered);
-    expect('hello', 5000, 'No Streamer.bot Hello. Check the server and port.');
+    expect('hello', 5000, 'No Streamer.bot Hello. Server may be offline. Reconnecting…');
     socket.onmessage = event => {
       if (!active() || phase === 'failed') return;
       let m;
@@ -141,15 +146,16 @@
       else deliver(data);
     };
     socket.onerror = () => log('Stream socket unavailable.');
-    socket.onclose = () => {
-      clearTimeout(timer);
-      window.removeEventListener('slowpan:rendered', rendered);
+    socket.onclose = () => reconnect('Streamer.bot offline. Reconnecting…');
+    function reconnect(message) {
       if (current !== socket) return;
       current = null;
-      problem('Streamer.bot offline. Reconnecting…', 'pause');
+      clearTimeout(timer);
+      window.removeEventListener('slowpan:rendered', rendered);
+      problem(message, 'pause');
       setTimeout(connect, Math.round(delay * (.75 + .5 * Math.random())));
       delay = Math.min(delay * 1.5, 15000);
-    };
+    }
   }
 
   function start() {

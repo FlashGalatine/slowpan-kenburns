@@ -98,6 +98,30 @@ test('missing or mismatched identity, an auth challenge and a failed subscriptio
   }
 });
 
+test('a missing Hello retires even a connecting socket and schedules only one retry', () => {
+  for (const opened of [false, true]) {
+    const lab = simulated();
+    const old = lab.sockets[0];
+    if (opened) old.open();
+    const delayedClose = old.onclose;
+    old.onclose = null;
+    lab.tick();
+    assert.equal(old.readyState, 3);
+    assert.equal(lab.timers.size, 1);
+    assert.equal([...lab.timers.values()][0].ms, 2000);
+    lab.tick();
+    const next = lab.sockets[1].open();
+    old.hello();
+    delayedClose();
+    assert.deepEqual(old.sent, []);
+    assert.equal(lab.timers.size, 1);
+    assert.deepEqual(next.sent, []);
+    next.hello();
+    next.receive({ id: next.sent[0].id, status: 'ok' });
+    assert.deepEqual(next.sent.map(m => m.request), ['Subscribe', 'DoAction']);
+  }
+});
+
 test('five sources stagger reconnects and retired sockets cannot request or forward state', () => {
   for (const node of [false, true]) {
     const delays = [];
@@ -148,6 +172,55 @@ test('the receipt and a valid broadcast must precede a decoded image confirmatio
     if (scenario === 'decode') assert.match(warnings, /decod/i);
     assert.equal(lab.messages.filter(e => e.type === 'svc:message').length, scenario === 'decode' ? 1 : 0);
   }
+});
+
+test('visible sources clear both layers on disconnect and recover across a silent handoff in both directions', async t => {
+  const bot = await mockBot(t, await fixture(t));
+  let silent = false, withheld = 0;
+  const lab = await browserLab(t, [bot.port], {
+    endpoint: bot.endpoint,
+    intercept(socket, server) {
+      server.onMessage(data => {
+        if (silent && JSON.parse(data).request === 'Hello') { withheld++; return; }
+        socket.send(data);
+      });
+    },
+  });
+  const a = await openPage(lab, bot.overlay);
+  const b = await openPage(lab, bot.overlay.replace('Test%20A', 'Test%20B') + '&collection=sample');
+  const mismatch = page => page.waitForFunction(() => /instance/i.test(document.querySelector('#hint.show')?.textContent));
+  await mismatch(b);
+  for (const [outgoing, incoming, profile] of [[a, b, 'B'], [b, a, 'A']]) {
+    await starts(outgoing, 2);
+    await outgoing.evaluate(() => {
+      window.addEventListener('slowpan:status', () => {
+        window.atDisconnect = {
+          visible: document.querySelectorAll('.kb-layer.visible').length,
+          images: document.querySelectorAll('.kb-layer img[src]').length,
+          animations: document.getAnimations().length,
+          hint: !!document.querySelector('#hint.show'),
+        };
+      }, { once: true });
+    });
+    const before = bot.requests.length;
+    bot.state.profile = profile;
+    silent = profile === 'B';
+    bot.disconnect();
+    await outgoing.waitForFunction(() => window.atDisconnect);
+    assert.deepEqual(await outgoing.evaluate(() => window.atDisconnect),
+      { visible: 0, images: 0, animations: 0, hint: true });
+    if (silent) {
+      await eventually(() => withheld === 2);
+      assert.equal(await outgoing.locator('.kb-layer img[src]').count(), 0);
+      silent = false;
+    }
+    await eventually(() => bot.requests.slice(before).some(r => r.profile === profile && r.request === 'DoAction'),
+      15000, 'fresh Push for ' + profile);
+    await Promise.all([mismatch(outgoing), painted(incoming)]);
+    assert.equal(await outgoing.locator('.kb-layer img[src]').count(), 0);
+    assert.ok((await starts(incoming, 1)).every(s => s.decoded && bot.profiles[profile].files.includes(s.file)));
+  }
+  assert.deepEqual(bot.requests.filter(r => r.request === 'DoAction').map(r => r.profile), ['A', 'B', 'A']);
 });
 
 test('a cloned-ID A → B → A handoff never requests or shows the other profile', async t => {

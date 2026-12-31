@@ -162,7 +162,7 @@ For the old 8 s cadence with the same fade, set Hold to 6.5 s.
 ## Testing
 
 For development, run `npm ci` with dev dependencies, then `npm test`.
-This runs 13 smoke checks, 22 server tests and 31 browser tests. The browser
+This runs 13 smoke checks, 22 server tests and 33 browser tests. The browser
 suite uses isolated loopback endpoints and a mock Streamer.bot. It needs
 an installed Chromium browser. On Windows the harness looks for Edge then
 Chrome. Set `SLOWPAN_BROWSER` to `msedge`, `chrome` or a full executable path

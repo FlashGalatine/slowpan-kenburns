@@ -124,8 +124,20 @@ Verify that the selected instance owns both endpoints. After checking Hello,
 the client subscribes to `General.Custom` and waits for acceptance before
 requesting Push. A successful `DoAction` reply confirms queueing. Check for a
 `kenburns:update` broadcast and a visible image before putting the source
-on air. On disconnect, SlowPan pauses new image requests. It clears the old
-image if the next instance name is wrong.
+on air.
+
+### Switching instances on shared ports
+
+Keep a separate Browser Source URL for each instance. Stop the first bot
+before starting the next. When the socket closes, SlowPan immediately clears
+both image layers, even during a fade. A visible source shows a status hint
+while it reconnects. If the new server misses the five-second Hello deadline,
+SlowPan retries automatically.
+
+Only the source matching the active bot can resume. The other shows a
+wrong-instance hint and sends no requests. Check the matching source in
+preview before taking it on air. To rehearse, keep both sources visible in
+preview, switch bots and switch back without refreshing either source.
 
 ## Switching collections live
 
@@ -175,7 +187,7 @@ Use the Streamer.bot action log for folder paths and field warnings.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Offline or missing Hello | Server unavailable | Check the loopback address and `sbport` |
+| Offline or missing Hello | Server starting or unavailable | SlowPan retries automatically. If it persists, check the loopback address and `sbport`. |
 | Wrong instance | Another profile owns the port | Check the exact name before switching profiles |
 | Authentication requires another transport | The server offered a challenge | Keep authentication in place and use the bundled Node option. |
 | Subscription refused or timed out | No Custom event subscription | Confirm server permissions and reconnect |
